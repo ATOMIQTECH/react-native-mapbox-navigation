@@ -1,5 +1,63 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Traffic lights, stop signs, yield signs and railway crossings along the route,
+  on both platforms.** `annotatesIntersectionsAlongRoute` draws the ones still ahead
+  and removes each as the driver passes it. It used to do nothing on Android.
+- **`onRouteProgressChange` reports `upcomingTrafficControl`**: the type, position and
+  distance of the next one, whether or not they are drawn. Mapbox knows where a light
+  is, not which colour it shows, and coverage depends on the city.
+
+### Changed
+
+- **New guidance engine: the car and the camera now move as one.** Both platforms
+  share a C++ core that turns GPS fixes into continuous motion along the route and
+  derives the camera from that same position every frame. The car no longer lags,
+  jumps between fixes or drifts around the screen, and it coasts to a stop when GPS
+  drops out instead of freezing.
+- **The camera frames the next decision.** It looks further ahead at speed, closes
+  in for a turn, and keeps both turns in view when a second follows closely. It
+  stays clear of the maneuver banner, `cameraPadding` and the `bottomSheet`
+  overlay.
+- **Overview fits the remaining route** between the banner, the buttons and the
+  sheet, north up. It used to cut off the car and the ends of the route. It is
+  always flat, so `cameraPitch` applies only while following, and `cameraZoom`
+  applies in overview only with `cameraMode="overview"`.
+- **`cameraPitch` and `cameraZoom` hold while following on both platforms.** On
+  Android the SDK camera used to overwrite them.
+- **Buildings no longer hide the route line or the turn arrow on iOS.**
+- **Android has overview and recenter buttons.** They sit under the maneuver banner
+  and at the bottom left, like on iOS, use the `floatingButtonBackground` and
+  `floatingButtonIcon` colours, and are on by default. Recenter appears once the
+  driver moves the map. Hide them with
+  `nativeFloatingButtons={{ showOverviewButton: false, showRecenterButton: false }}`;
+  `showCameraModeButton: false` also hides overview. The mute button moved from the
+  bottom right to the same column.
+- **The `bottomSheet` overlay replaces the native trip bar on iOS.** The bar used to
+  show from behind the sheet. Pass `showsTripProgress` or `showCancelButton` to keep
+  it. On Android the overlay no longer hides the native buttons; pass
+  `showsActionButtons={false}` for that.
+- **Android builds compile a small C++ library**, so they need the Android NDK and
+  CMake, which Gradle installs when the SDK licences are accepted. The iOS podspec
+  moved to the package root. Run `pod install` again after upgrading.
+- **`MAPBOX_DOWNLOADS_TOKEN` is now optional.** Mapbox no longer requires a
+  secret token to download the SDK versions this package uses, so the config
+  plugin and the Android build only authenticate when one is set, and prebuild no
+  longer warns when it is missing. An invalid token still fails with a 401, so
+  remove it rather than leaving a placeholder. A public `pk.` token is still
+  required at runtime.
+
+### Fixed
+
+- Android: `nativeFloatingButtons.showAudioGuidanceButton` now hides the mute button.
+- Android: no blank strip stays under the maneuver banner after its second row goes
+  away.
+- Android: the `tinted` puck shows its direction arrow, which the dot used to cover.
+- Android: clearing `cameraPadding` resets the camera insets.
+
 ## 4.0.0
 
 Mostly fixes and features from a downstream app's production patch against
