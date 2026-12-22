@@ -8,9 +8,9 @@ namespace {
 constexpr jsize kManeuverStride = 5;
 constexpr jsize kIntersectionStride = 5;
 constexpr jsize kTrafficControlStride = 4;
-constexpr jsize kViewportSize = 9;
+constexpr jsize kViewportSize = 11;
 constexpr jsize kCameraSize = 9;
-constexpr jsize kFrameSize = 19;
+constexpr jsize kFrameSize = 20;
 
 RNMBNGuidance *guidanceFrom(jlong handle) { return reinterpret_cast<RNMBNGuidance *>(handle); }
 
@@ -113,7 +113,8 @@ JNIEXPORT void JNICALL Java_expo_modules_mapboxnavigation_GuidanceEngine_nativeA
   env->GetDoubleArrayRegion(viewport, 0, kViewportSize, view);
   const RNMBNFrame frame = rnmbn_guidance_advance(
       guidanceFrom(handle),
-      {view[0], view[1], view[2], view[3], view[4], view[5], view[6], view[7], view[8] != 0},
+      {view[0], view[1], view[2], view[3], view[4], view[5], view[6], view[7], view[8],
+       view[9] != 0, view[10] != 0},
       now);
   const jdouble packed[kFrameSize] = {frame.latitude,
                                       frame.longitude,
@@ -133,7 +134,8 @@ JNIEXPORT void JNICALL Java_expo_modules_mapboxnavigation_GuidanceEngine_nativeA
                                       frame.camera.paddingLeft,
                                       frame.camera.paddingBottom,
                                       frame.camera.paddingRight,
-                                      static_cast<jdouble>(frame.passedTrafficControls)};
+                                      static_cast<jdouble>(frame.passedTrafficControls),
+                                      frame.needsDraw ? 1.0 : 0.0};
   env->SetDoubleArrayRegion(output, 0, kFrameSize, packed);
 }
 }

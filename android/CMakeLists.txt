@@ -12,6 +12,7 @@ add_library(rnmbnguidance SHARED
   "${CORE_DIR}/GuidanceCamera.cpp"
   "${CORE_DIR}/ManeuverTrack.cpp"
   "${CORE_DIR}/TrafficControlTrack.cpp"
+  "${CORE_DIR}/RedrawGate.cpp"
   "${CORE_DIR}/GuidanceCore.cpp"
   "src/main/cpp/GuidanceJni.cpp")
 

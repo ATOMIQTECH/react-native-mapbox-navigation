@@ -79,7 +79,9 @@ final class GuidanceEngine {
     insets: UIEdgeInsets,
     pitch: Double?,
     zoom: Double?,
+    pixelRatio: CGFloat,
     overview: Bool,
+    followsCamera: Bool,
     now: CFTimeInterval
   ) -> RNMBNFrame {
     rnmbn_guidance_advance(
@@ -93,7 +95,9 @@ final class GuidanceEngine {
         insetRight: insets.right,
         pitchOverride: pitch ?? .nan,
         zoomOverride: zoom ?? .nan,
-        overview: overview
+        pixelRatio: pixelRatio,
+        overview: overview,
+        followsCamera: followsCamera
       ),
       now
     )

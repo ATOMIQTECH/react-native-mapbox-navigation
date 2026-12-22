@@ -50,6 +50,13 @@
   remove it rather than leaving a placeholder. A public `pk.` token is still
   required at runtime.
 
+### Performance
+
+- The map skips frames that would not move anything by at least half a pixel, which
+  saves rendering in slow traffic.
+- Android: the map renders at 60 fps at most, like on iOS, instead of 120 on
+  high-refresh screens.
+
 ### Fixed
 
 - Android: `nativeFloatingButtons.showAudioGuidanceButton` now hides the mute button.

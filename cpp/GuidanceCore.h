@@ -58,7 +58,9 @@ typedef struct {
   double insetRight;
   double pitchOverride;
   double zoomOverride;
+  double pixelRatio;
   bool overview;
+  bool followsCamera;
 } RNMBNViewport;
 
 typedef struct {
@@ -84,6 +86,7 @@ typedef struct {
   bool onRoute;
   bool hasVehicle;
   bool hasCamera;
+  bool needsDraw;
   RNMBNCamera camera;
 } RNMBNFrame;
 

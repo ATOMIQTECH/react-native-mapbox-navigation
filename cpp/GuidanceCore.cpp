@@ -7,6 +7,7 @@
 
 #include "GuidanceCamera.h"
 #include "ManeuverTrack.h"
+#include "RedrawGate.h"
 #include "TrafficControlTrack.h"
 #include "VehicleMotion.h"
 
@@ -15,6 +16,7 @@ struct RNMBNGuidance {
   rnmbn::ManeuverTrack maneuvers;
   rnmbn::TrafficControlTrack trafficControls;
   rnmbn::GuidanceCamera camera;
+  rnmbn::RedrawGate redraw;
 };
 
 namespace {
@@ -142,6 +144,8 @@ RNMBNFrame rnmbn_guidance_advance(RNMBNGuidance *guidance, RNMBNViewport viewpor
     camera = guidance->camera.advance(pose, steps, view, overrides, now);
   }
   frame.hasCamera = camera.valid;
+  frame.needsDraw = guidance->redraw.admits(
+      pose, camera, {viewport.height, viewport.pixelRatio, viewport.followsCamera});
   frame.camera = {camera.center.latitude, camera.center.longitude, camera.zoom,
                   camera.pitch,           camera.bearing,          camera.padding.top,
                   camera.padding.left,    camera.padding.bottom,   camera.padding.right};

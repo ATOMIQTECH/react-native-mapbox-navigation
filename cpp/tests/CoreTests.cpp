@@ -1,6 +1,7 @@
 #include "../GuidanceCore.h"
 
 #include "../ManeuverTrack.h"
+#include "../RedrawGate.h"
 #include "../TrafficControlTrack.h"
 #include "Check.h"
 #include "Drive.h"
@@ -162,6 +163,32 @@ TEST("the next traffic control is reported from the last fix, without drawing a 
   rnmbn_guidance_destroy(guidance);
 }
 
+TEST("frames that would not move a pixel are skipped, and movement never builds up unseen") {
+  const RoutePath path(buildRoad(kOrigin, 0, {{400, 0}}));
+  const Screen screen{852, 3, true};
+  const auto drawnFrames = [&](double speed) {
+    RedrawGate gate;
+    double drawnAt = 0;
+    double furthest = 0;
+    int drawn = 0;
+    for (int frame = 0; frame < 600; ++frame) {
+      const double distance = speed * frame / 60;
+      const LatLng at = path.coordinateAt(distance);
+      const VehiclePose pose{at, 0, speed, distance, true, true};
+      if (gate.admits(pose, {at, 16, 50, 0, {}, true}, screen)) {
+        drawnAt = distance;
+        ++drawn;
+      }
+      furthest = std::max(furthest, distance - drawnAt);
+    }
+    EXPECT_TRUE(furthest / metersPerPoint(16, kOrigin.latitude) * 3 < 0.5);
+    return drawn;
+  };
+  EXPECT_TRUE(drawnFrames(0) == 1);
+  EXPECT_TRUE(drawnFrames(2) < 200);
+  EXPECT_TRUE(drawnFrames(25) == 600);
+}
+
 TEST("the C interface drives a whole trip with car and camera locked together") {
   const std::vector<LatLng> road = buildRoad(kOrigin, 30, cityBends());
   std::vector<double> pairs;
@@ -170,7 +197,7 @@ TEST("the C interface drives a whole trip with car and camera locked together") 
     pairs.push_back(point.longitude);
   }
   RNMBNGuidance* guidance = rnmbn_guidance_create();
-  const RNMBNViewport viewport{393, 852, 180, 0, 120, 0, kNone, kNone, false};
+  const RNMBNViewport viewport{393, 852, 180, 0, 120, 0, kNone, kNone, 3, false, true};
   EXPECT_TRUE(!rnmbn_guidance_advance(guidance, viewport, 0).hasVehicle);
   const RNMBNManeuver arrive{road.back().latitude, road.back().longitude, 660, 0, true};
   rnmbn_guidance_set_route(guidance, pairs.data(), road.size(), &arrive, 1, nullptr, 0);

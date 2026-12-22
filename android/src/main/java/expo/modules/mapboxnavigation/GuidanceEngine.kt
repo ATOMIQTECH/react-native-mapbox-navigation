@@ -25,9 +25,10 @@ internal class GuidanceFrame {
   val paddingBottom get() = values[16]
   val paddingRight get() = values[17]
   val passedTrafficControls get() = values[18].toInt()
+  val needsDraw get() = values[19] != 0.0
 
   private companion object {
-    const val SIZE = 19
+    const val SIZE = 20
   }
 }
 
@@ -43,7 +44,9 @@ internal class GuidanceViewport {
     right: Double,
     pitch: Double?,
     zoom: Double?,
-    overview: Boolean
+    pixelRatio: Double,
+    overview: Boolean,
+    followsCamera: Boolean
   ) {
     values[0] = width
     values[1] = height
@@ -53,11 +56,13 @@ internal class GuidanceViewport {
     values[5] = right
     values[6] = pitch ?: Double.NaN
     values[7] = zoom ?: Double.NaN
-    values[8] = if (overview) 1.0 else 0.0
+    values[8] = pixelRatio
+    values[9] = if (overview) 1.0 else 0.0
+    values[10] = if (followsCamera) 1.0 else 0.0
   }
 
   private companion object {
-    const val SIZE = 9
+    const val SIZE = 11
   }
 }
 

@@ -40,6 +40,8 @@ struct CameraFrame {
   bool valid = false;
 };
 
+double metersPerPoint(double zoom, double latitude);
+
 class GuidanceCamera {
  public:
   CameraFrame advance(const VehiclePose& pose, const CameraGuidance& guidance,

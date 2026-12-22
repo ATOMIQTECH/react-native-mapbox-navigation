@@ -74,6 +74,10 @@ double easeInOut(double fraction) {
 }
 }
 
+double metersPerPoint(double zoom, double latitude) {
+  return std::cos(latitude * kPi / 180.0) * kEarthCircumference / (kTileSize * std::exp2(zoom));
+}
+
 void GuidanceCamera::Spring::advance(double target, double stiffness, double elapsed) {
   rate += (stiffness * stiffness * (target - value) - 2 * stiffness * rate) * elapsed;
   value += rate * elapsed;

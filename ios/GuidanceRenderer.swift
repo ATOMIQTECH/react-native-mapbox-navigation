@@ -18,8 +18,6 @@ final class GuidanceRenderer {
     "com.mapbox.navigation.route_line.main.casing",
     "com.mapbox.navigation.route_line.main.restricted_area"
   ]
-  private static let smallestMove = 1e-7
-  private static let smallestTurn = 0.02
   private static let smallestTrim = 1e-7
   private static let edgeMargin: CGFloat = 20
 
@@ -31,7 +29,7 @@ final class GuidanceRenderer {
   private var cameraStates: AnyCancellable?
   private var cameraMode: CameraMode?
   private var routeShape: [CLLocationCoordinate2D] = []
-  private var drawn: RNMBNFrame?
+  private var needsDraw = true
   private var drawnFraction = -1.0
   private var appearanceRequest = 0
 
@@ -47,7 +45,7 @@ final class GuidanceRenderer {
     get { trafficControls.isVisible }
     set {
       trafficControls.isVisible = newValue
-      drawn = nil
+      needsDraw = true
     }
   }
 
@@ -107,7 +105,7 @@ final class GuidanceRenderer {
     drawnFraction = -1
     engine.setRoute(route)
     trafficControls.controls = engine.trafficControls
-    drawn = nil
+    needsDraw = true
   }
 
   func addFix(_ location: CLLocation) {
@@ -124,13 +122,13 @@ final class GuidanceRenderer {
       case .hidden: self.vehicle.appearance = nil
       case .sdkDefault: self.vehicle.appearance = .puck2D()
       }
-      self.drawn = nil
+      self.needsDraw = true
     }
   }
 
   func styleDidLoad() {
     trafficControls.styleDidLoad()
-    drawn = nil
+    needsDraw = true
     drawnFraction = -1
   }
 
@@ -139,7 +137,7 @@ final class GuidanceRenderer {
     mapView.camera.cancelAnimations()
     engine.startCamera(from: mapView.mapboxMap.cameraState)
     cameraMode = mode
-    drawn = nil
+    needsDraw = true
   }
 
   func releaseCamera() {
@@ -153,11 +151,13 @@ final class GuidanceRenderer {
       insets: insets(of: navigationMapView),
       pitch: pitch,
       zoom: cameraMode == .overview ? overviewZoom : zoom,
+      pixelRatio: navigationMapView.traitCollection.displayScale,
       overview: cameraMode == .overview,
+      followsCamera: cameraMode != nil,
       now: time
     )
-    guard frame.hasVehicle, hasChanged(frame) else { return }
-    drawn = frame
+    guard frame.hasVehicle, frame.needsDraw || needsDraw else { return }
+    needsDraw = false
 
     let coordinate = CLLocationCoordinate2D(latitude: frame.latitude, longitude: frame.longitude)
     vehicle.move(to: coordinate, heading: frame.heading)
@@ -204,23 +204,6 @@ final class GuidanceRenderer {
     for layer in Self.routeLineLayers where map.layerExists(withId: layer) {
       try? map.setLayerProperty(for: layer, property: "line-trim-offset", value: [0, fraction])
     }
-  }
-
-  private func hasChanged(_ frame: RNMBNFrame) -> Bool {
-    guard let drawn else { return true }
-    if abs(frame.latitude - drawn.latitude) > Self.smallestMove { return true }
-    if abs(frame.longitude - drawn.longitude) > Self.smallestMove { return true }
-    if abs(frame.heading - drawn.heading) > Self.smallestTurn { return true }
-    guard cameraMode != nil else { return false }
-    return abs(frame.camera.latitude - drawn.camera.latitude) > Self.smallestMove
-      || abs(frame.camera.longitude - drawn.camera.longitude) > Self.smallestMove
-      || abs(frame.camera.zoom - drawn.camera.zoom) > 0.0005
-      || abs(frame.camera.pitch - drawn.camera.pitch) > Self.smallestTurn
-      || abs(frame.camera.bearing - drawn.camera.bearing) > Self.smallestTurn
-      || abs(frame.camera.paddingTop - drawn.camera.paddingTop) > 0.1
-      || abs(frame.camera.paddingBottom - drawn.camera.paddingBottom) > 0.1
-      || abs(frame.camera.paddingLeft - drawn.camera.paddingLeft) > 0.1
-      || abs(frame.camera.paddingRight - drawn.camera.paddingRight) > 0.1
   }
 }
 

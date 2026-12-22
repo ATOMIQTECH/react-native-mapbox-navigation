@@ -16,14 +16,12 @@ import com.mapbox.maps.plugin.locationcomponent.location
 import com.mapbox.navigation.base.route.NavigationRoute
 import com.mapbox.navigation.ui.maps.puck.LocationPuckOptions
 import java.util.concurrent.CopyOnWriteArraySet
-import kotlin.math.abs
 
 internal class GuidanceRenderer(private val mapView: MapView) : LocationProvider, Choreographer.FrameCallback {
   enum class CameraMode { FOLLOWING, OVERVIEW }
 
   private val engine = GuidanceEngine()
   private val frame = GuidanceFrame()
-  private val drawn = DoubleArray(frame.values.size)
   private val viewport = GuidanceViewport()
   private val consumers = CopyOnWriteArraySet<LocationConsumer>()
   private val density = mapView.resources.displayMetrics.density.toDouble()
@@ -61,6 +59,7 @@ internal class GuidanceRenderer(private val mapView: MapView) : LocationProvider
       puckBearingEnabled = true
       enabled = true
     }
+    mapView.setMaximumFps(MAXIMUM_FRAMES_PER_SECOND)
     Choreographer.getInstance().postFrameCallback(this)
   }
 
@@ -135,14 +134,15 @@ internal class GuidanceRenderer(private val mapView: MapView) : LocationProvider
       right = padding.right / density,
       pitch = pitch,
       zoom = if (cameraMode == CameraMode.OVERVIEW) overviewZoom else zoom,
-      overview = cameraMode == CameraMode.OVERVIEW
+      pixelRatio = density,
+      overview = cameraMode == CameraMode.OVERVIEW,
+      followsCamera = cameraMode != null
     )
     engine.advance(viewport, frameTimeNanos, frame)
-    if (frame.onRoute) trafficControls.draw(frame.passedTrafficControls)
-    if (!frame.hasVehicle || !hasChanged()) return
+    if (!frame.hasVehicle || !(frame.needsDraw || needsDraw)) return
     needsDraw = false
-    frame.values.copyInto(drawn)
 
+    if (frame.onRoute) trafficControls.draw(frame.passedTrafficControls)
     if (cameraMode != null && frame.hasCamera) mapView.mapboxMap.setCamera(cameraOptions())
     val position = Point.fromLngLat(frame.longitude, frame.latitude)
     for (consumer in consumers) {
@@ -167,23 +167,7 @@ internal class GuidanceRenderer(private val mapView: MapView) : LocationProvider
       )
       .build()
 
-  private fun hasChanged(): Boolean {
-    if (needsDraw) return true
-    val last = if (cameraMode != null) SMALLEST_CHANGES.lastIndex else VEHICLE_LAST_INDEX
-    return (0..last).any { abs(frame.values[it] - drawn[it]) > SMALLEST_CHANGES[it] }
-  }
-
   private companion object {
-    const val VEHICLE_LAST_INDEX = 2
-    const val MOVE = 1e-7
-    const val TURN = 0.02
-    const val INSET = 0.1
-    const val IGNORED = Double.POSITIVE_INFINITY
-    val SMALLEST_CHANGES = doubleArrayOf(
-      MOVE, MOVE, TURN,
-      IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED,
-      MOVE, MOVE, 0.0005, TURN, TURN,
-      INSET, INSET, INSET, INSET, IGNORED
-    )
+    const val MAXIMUM_FRAMES_PER_SECOND = 60
   }
 }
