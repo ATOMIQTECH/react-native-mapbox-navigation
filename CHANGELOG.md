@@ -75,6 +75,8 @@
   away.
 - Android: the `tinted` puck shows its direction arrow, which the dot used to cover.
 - Android: clearing `cameraPadding` resets the camera insets.
+- iOS: a view kept alive with `keepAliveWhenDetached` comes back with the map where the
+  driver had moved it, like on Android, instead of jumping back to following the car.
 
 ## 4.0.0
 
