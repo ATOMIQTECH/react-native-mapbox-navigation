@@ -35,12 +35,14 @@ const MAPBOX_MAVEN_URL = 'https://api.mapbox.com/downloads/v2/releases/maven'
 
 const MAPBOX_REPO_BLOCK = `    maven {
       url '${MAPBOX_MAVEN_URL}'
-      authentication {
-        basic(BasicAuthentication)
-      }
-      credentials {
-        username = "mapbox"
-        password = mapboxDownloadsToken
+      if (!mapboxDownloadsToken.isEmpty()) {
+        authentication {
+          basic(BasicAuthentication)
+        }
+        credentials {
+          username = "mapbox"
+          password = mapboxDownloadsToken
+        }
       }
     }`
 
@@ -49,12 +51,15 @@ const MAPBOX_TOKEN_LINES = `        def mapboxPublicToken = project.findProperty
 
 const MAPBOX_SETTINGS_REPO_BLOCK = `        maven {
           url = uri("${MAPBOX_MAVEN_URL}")
-          credentials {
-            username = "mapbox"
-            password = providers.gradleProperty("MAPBOX_DOWNLOADS_TOKEN").orElse(System.getenv("MAPBOX_DOWNLOADS_TOKEN") ?: "").get()
-          }
-          authentication {
-            basic(BasicAuthentication)
+          def mapboxDownloadsToken = providers.gradleProperty("MAPBOX_DOWNLOADS_TOKEN").orElse(System.getenv("MAPBOX_DOWNLOADS_TOKEN") ?: "").get()
+          if (!mapboxDownloadsToken.isEmpty()) {
+            credentials {
+              username = "mapbox"
+              password = mapboxDownloadsToken
+            }
+            authentication {
+              basic(BasicAuthentication)
+            }
           }
         }`
 
@@ -125,11 +130,6 @@ function validateTokensIfPresent(config: ExpoConfig): void {
   if (publicToken === '') {
     console.warn(
       `${LOG_PREFIX} EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN not found during expo config evaluation. ${providedLater}`
-    )
-  }
-  if (downloadsToken === '') {
-    console.warn(
-      `${LOG_PREFIX} MAPBOX_DOWNLOADS_TOKEN not found during expo config evaluation. ${providedLater}`
     )
   }
 }

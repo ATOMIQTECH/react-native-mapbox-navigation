@@ -51,12 +51,14 @@ repositories {
   mavenCentral()
   maven {
     url 'https://api.mapbox.com/downloads/v2/releases/maven'
-    authentication {
-      basic(BasicAuthentication)
-    }
-    credentials {
-      username = "mapbox"
-      password = mapboxDownloadsToken
+    if (!mapboxDownloadsToken.isEmpty()) {
+      authentication {
+        basic(BasicAuthentication)
+      }
+      credentials {
+        username = "mapbox"
+        password = mapboxDownloadsToken
+      }
     }
   }
 }
