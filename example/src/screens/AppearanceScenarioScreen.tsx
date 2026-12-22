@@ -71,6 +71,7 @@ export default function AppearanceScenarioScreen() {
   const [showsActionButtons, setShowsActionButtons] = useState(true)
   const [showsSpeedLimits, setShowsSpeedLimits] = useState(true)
   const [showsWayNameLabel, setShowsWayNameLabel] = useState(true)
+  const [showsTrafficControls, setShowsTrafficControls] = useState(true)
   const [colorMode, setColorMode] = useState<ColorMode>('mapbox')
   const [routeAlternatives, setRouteAlternatives] = useState(true)
   const [panelOpen, setPanelOpen] = useState(true)
@@ -122,6 +123,7 @@ export default function AppearanceScenarioScreen() {
         showsActionButtons={showsActionButtons}
         showsSpeedLimits={showsSpeedLimits}
         showsWayNameLabel={showsWayNameLabel}
+        annotatesIntersectionsAlongRoute={showsTrafficControls}
         colors={colorMode === 'mapbox' ? undefined : COLOR_PALETTES[colorMode]}
         nativeFloatingButtons={{
           showAudioGuidanceButton: true,
@@ -210,6 +212,12 @@ export default function AppearanceScenarioScreen() {
                 label={`WayName: ${showsWayNameLabel ? 'on' : 'off'}`}
                 onPress={() => {
                   setShowsWayNameLabel((value) => !value)
+                }}
+              />
+              <ChipButton
+                label={`TrafficLights: ${showsTrafficControls ? 'on' : 'off'}`}
+                onPress={() => {
+                  setShowsTrafficControls((value) => !value)
                 }}
               />
               <ChipButton
