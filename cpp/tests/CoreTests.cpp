@@ -189,6 +189,15 @@ TEST("frames that would not move a pixel are skipped, and movement never builds 
   EXPECT_TRUE(drawnFrames(25) == 600);
 }
 
+TEST("a broken start camera is ignored") {
+  RNMBNGuidance* guidance = rnmbn_guidance_create();
+  const RNMBNViewport viewport{393, 852, 180, 0, 120, 0, kNone, kNone, 3, false, true};
+  rnmbn_guidance_start_camera(guidance, {kOrigin.latitude, kOrigin.longitude, kNone, 0, 0, 0, 0, 0, 0});
+  rnmbn_guidance_add_fix(guidance, {kOrigin.latitude, kOrigin.longitude, 10, 0, 0});
+  EXPECT_TRUE(std::isfinite(rnmbn_guidance_advance(guidance, viewport, 0.1).camera.zoom));
+  rnmbn_guidance_destroy(guidance);
+}
+
 TEST("the C interface drives a whole trip with car and camera locked together") {
   const std::vector<LatLng> road = buildRoad(kOrigin, 30, cityBends());
   std::vector<double> pairs;

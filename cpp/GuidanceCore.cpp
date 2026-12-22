@@ -100,6 +100,10 @@ void rnmbn_guidance_add_fix(RNMBNGuidance *guidance, RNMBNFix fix) {
 
 void rnmbn_guidance_start_camera(RNMBNGuidance *guidance, RNMBNCamera current) {
   if (guidance == nullptr) return;
+  const double sum = current.latitude + current.longitude + current.zoom + current.pitch +
+                     current.bearing + current.paddingTop + current.paddingLeft +
+                     current.paddingBottom + current.paddingRight;
+  if (!std::isfinite(sum)) return;
   guidance->camera.startFrom(
       {{current.latitude, current.longitude},
        current.zoom,

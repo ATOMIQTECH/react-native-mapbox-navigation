@@ -177,3 +177,19 @@ TEST("host overrides win and unusable viewports are refused") {
   EXPECT_TRUE(!camera.advance(poseAt(10), {}, {0, 0, {}}, {}, 9).valid);
   EXPECT_TRUE(!camera.advance(poseAt(10), {}, {393, 200, {150, 0, 100, 0}}, {}, 9).valid);
 }
+
+TEST("one broken viewport leaves the camera where it was") {
+  for (const CameraViewport& broken : {CameraViewport{NAN, 852, {180, 0, 120, 0}},
+                                       CameraViewport{393, NAN, {180, 0, 120, 0}},
+                                       CameraViewport{393, 852, {NAN, 0, 120, 0}},
+                                       CameraViewport{393, 852, {180, NAN, 120, 0}},
+                                       CameraViewport{393, 852, {180, 0, NAN, 0}}}) {
+    GuidanceCamera camera;
+    const CameraFrame before = settle(camera, poseAt(10), {}, 0);
+    EXPECT_TRUE(!camera.advance(poseAt(10), {}, broken, {}, 8.02).valid);
+    EXPECT_TRUE(!camera.overview(poseAt(10), MapArea::around(kPlace), broken, {}, 8.03).valid);
+    const CameraFrame after = camera.advance(poseAt(10), {}, kPhone, {}, 8.05);
+    EXPECT_NEAR(after.padding.top, before.padding.top, 0.5);
+    EXPECT_NEAR(after.zoom, before.zoom, 0.01);
+  }
+}
