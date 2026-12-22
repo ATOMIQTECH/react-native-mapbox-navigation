@@ -104,13 +104,8 @@ import com.mapbox.maps.plugin.attribution.attribution
 import com.mapbox.maps.plugin.logo.logo
 import com.mapbox.maps.plugin.locationcomponent.location
 import com.mapbox.navigation.ui.maps.route.arrow.model.RouteArrowOptions
-import com.mapbox.navigation.ui.maps.route.line.model.MapboxRouteLineApiOptions
-import com.mapbox.navigation.ui.maps.route.line.model.MapboxRouteLineViewDynamicOptionsBuilderBlock
-import com.mapbox.navigation.ui.maps.route.line.model.MapboxRouteLineViewOptions
 import com.mapbox.navigation.ui.maps.route.line.model.RouteLineColorResources
-import kotlinx.coroutines.flow.MutableStateFlow
 import com.mapbox.navigation.ui.maps.routeArrow
-import com.mapbox.navigation.ui.maps.routeLine
 import com.mapbox.maps.CameraOptions
 import com.mapbox.maps.MapView
 import com.mapbox.maps.plugin.Plugin
@@ -295,8 +290,7 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
   private var cameraPitch: Double? = null
   private var cameraZoom: Double? = null
   private var colorOverrides: Map<String, Any> = emptyMap()
-  private val routeLineOptionsUpdates =
-    MutableStateFlow<MapboxRouteLineViewDynamicOptionsBuilderBlock>({})
+  private var routeLineRenderer: RouteLineRenderer? = null
   private var routeArrowInstallation: Installation? = null
   private var locationPuckStates: Map<String, Map<String, Any>> = emptyMap()
 
@@ -836,10 +830,7 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
     val previous = colorOverrides
     colorOverrides = next
 
-    val colorResources = buildRouteLineColorResources()
-    routeLineOptionsUpdates.value = {
-      colorResources?.let { routeLineColorResources(it) }
-    }
+    routeLineRenderer?.setColors(buildRouteLineColorResources())
 
     if (ARROW_COLOR_KEYS.any { previous[it] != next[it] }) {
       reinstallRouteArrow()
@@ -1328,6 +1319,7 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
         renderedNavigationLineIds.clear()
         renderNavigationLinesIfPossible()
         armLayerOrderGuard()
+        routeLineRenderer?.redraw()
         guidanceRenderer?.styleDidLoad()
       }
     }.getOrNull()
@@ -1351,18 +1343,10 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
     applyCameraPadding()
     applyOrnamentMargins()
 
+    routeLineRenderer = RouteLineRenderer(
+      nav, mapView, routeLineTracksTraversal, buildRouteLineColorResources()
+    ).also { it.start() }
     nav.installComponents(activity) {
-      componentInstallations += routeLine(mapView) {
-        apiOptions = MapboxRouteLineApiOptions.Builder()
-          .vanishingRouteLineEnabled(routeLineTracksTraversal)
-          .build()
-        buildRouteLineColorResources()?.let { colorResources ->
-          viewOptions = MapboxRouteLineViewOptions.Builder(activity)
-            .routeLineColorResources(colorResources)
-            .build()
-        }
-        viewOptionsUpdates = routeLineOptionsUpdates
-      }
       routeArrowInstallation = routeArrow(mapView) {
         buildRouteArrowOptions(activity)?.let { options = it }
       }
@@ -1566,9 +1550,7 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
     }
   }
 
-  private fun buildRouteLineColorResources(): RouteLineColorResources? {
-    if (colorOverrides.isEmpty()) return null
-
+  private fun buildRouteLineColorResources(): RouteLineColorResources {
     val builder = RouteLineColorResources.Builder()
 
     color("routeLine")?.let { value ->
@@ -2267,6 +2249,8 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
     rerouteRetryAttempt = 0
     isTargetRerouteFailing = false
 
+    routeLineRenderer?.stop()
+    routeLineRenderer = null
     componentInstallations.forEach { installation ->
       runCatching { installation.uninstall() }
     }

@@ -59,9 +59,11 @@
   saves rendering in slow traffic.
 - Android: the map renders at 60 fps at most, like on iOS, instead of 120 on
   high-refresh screens.
+- Android: the route line no longer logs dozens of SDK errors per second while driving.
 
 ### Fixed
 
+- Android: clearing `colors` returns the route line to its default colours.
 - Android: `nativeFloatingButtons.showAudioGuidanceButton` now hides the mute button.
 - Android: no blank strip stays under the maneuver banner after its second row goes
   away.
