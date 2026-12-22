@@ -337,9 +337,6 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
   private var awaitingOriginFix = false
   private var hasEmittedArrival = false
   private var isCameraFollowing = true
-  private var touchStartX = 0f
-  private var touchStartY = 0f
-  private val touchSlopPx = 8f * context.resources.displayMetrics.density
   private var eventThrottleMs = 0L
   private var lastLocationEmitAtMs = 0L
   private var lastProgressEmitAtMs = 0L
@@ -1355,22 +1352,9 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
     applyChromeColors()
     startPredictiveCache(nav, mapView)
 
-    mapView.setOnTouchListener { _, event ->
-      when (event.actionMasked) {
-        android.view.MotionEvent.ACTION_DOWN -> {
-          touchStartX = event.x
-          touchStartY = event.y
-        }
-        android.view.MotionEvent.ACTION_MOVE -> {
-          val dx = kotlin.math.abs(event.x - touchStartX)
-          val dy = kotlin.math.abs(event.y - touchStartY)
-          if (dx + dy > touchSlopPx || event.pointerCount > 1) {
-            guidanceRenderer?.releaseCamera()
-            setCameraFollowingState(false, "gesture")
-          }
-        }
-      }
-      false
+    CameraReleaseTouch(mapView) {
+      guidanceRenderer?.releaseCamera()
+      setCameraFollowingState(false, "gesture")
     }
 
     Log.i(TAG, "v3 navigation UI attached ($EMBEDDED_BUILD): nativeChildren=${nativeLayer.childCount}")
@@ -1421,6 +1405,7 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
     maneuverInstallation?.let { runCatching { it.uninstall() } }
     maneuverInstallation = null
     controls?.setBanner(null)
+    guidanceRenderer?.topBanner = null
     maneuverView?.let { runCatching { nativeLayer.removeView(it) } }
     maneuverView = null
   }
