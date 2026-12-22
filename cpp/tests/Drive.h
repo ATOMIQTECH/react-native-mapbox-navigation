@@ -89,3 +89,18 @@ inline Drive cityDrive(unsigned seed, rnmbn::LatLng start = {-1.9441, 30.0619}) 
   }
   return drive;
 }
+
+constexpr double kFrame = 1.0 / 60;
+const rnmbn::LatLng kStart{-1.9441, 30.0619};
+
+inline rnmbn::VehicleFix fixOn(const rnmbn::RoutePath& path, double distance, double speed, double time) {
+  return {path.coordinateAt(distance), speed, path.headingAt(distance), true, time};
+}
+
+inline rnmbn::RoutePath outAndBack(double turnsAt) {
+  std::vector<rnmbn::LatLng> road = buildRoad(kStart, 0, {{turnsAt, 0}});
+  for (std::size_t index = road.size(); index-- > 0;) road.push_back(rnmbn::offsetBy(road[index], {1, 0}));
+  return rnmbn::RoutePath(road);
+}
+
+inline double gap(rnmbn::LatLng a, rnmbn::LatLng b) { return rnmbn::lengthOf(rnmbn::metersBetween(a, b)); }

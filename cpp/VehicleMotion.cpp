@@ -23,7 +23,17 @@ constexpr double kRouteReleaseOffset = 15.0;
 constexpr double kSearchBehind = 80.0;
 constexpr double kSearchAhead = 250.0;
 constexpr double kJumpDistance = 120.0;
-constexpr double kOppositeHeading = 110.0;
+constexpr double kDirectionSpeed = 1.5;
+constexpr double kTurningPenalty = 3.0;
+constexpr double kWrongWayPenalty = 40.0;
+constexpr int kWrongWayFixes = 3;
+constexpr double kMeasurableMove = 8.0;
+constexpr double kStandstillNoise = 8.0;
+constexpr double kStandstillWeight = 0.2;
+constexpr int kStrayFixes = 2;
+constexpr double kRelocation = 30.0;
+constexpr double kRelocationAfterGap = 10.0;
+constexpr double kOvershoot = 8.0;
 constexpr double kMaximumStep = 1.0 / 60.0;
 constexpr double kMaximumGap = 2.0;
 constexpr double kHeadingLead = 0.3;
@@ -41,17 +51,23 @@ void VehicleMotion::reset() { *this = VehicleMotion(); }
 
 void VehicleMotion::setRoute(RoutePath path) {
   path_ = std::move(path);
+  matchedTravel_ = 0;
+  wrongWayFixes_ = 0;
+  standingFixes_ = 0;
   if (!hasFix_) return;
-  const RoutePath::Projection projection = path_.project(fix_.coordinate);
-  const bool captured = projection.offset <= kRouteCaptureOffset;
+  const std::optional<double> direction = directionOf(fix_);
+  const RoutePath::Projection projection = path_.projectOntoPass(
+      fix_.coordinate, {0, direction, kTurningPenalty, kRouteCaptureOffset}, path_.length(), path_.length());
+  const bool captured = projection.offset <= kRouteCaptureOffset &&
+                        !(direction && path_.opposes(*direction, projection.distance));
   if (captured) {
     const double lead = travel_ - fixTravel_;
     fixTravel_ = projection.distance;
+    matchedTravel_ = fixTravel_;
     rebase(true, std::clamp(projection.distance + lead, 0.0, path_.length()), {});
   } else {
     fixTravel_ = 0;
-    rebase(false, 0, pose_.coordinate);
-    freeAnchor_ = fix_.coordinate;
+    rebase(false, hasClock_ ? extrapolatedTravel(clock_) : 0, fix_.coordinate);
   }
 }
 
@@ -64,7 +80,11 @@ void VehicleMotion::rebase(bool onRoute, double routeDistance, LatLng freeAnchor
   blendRate_ = {};
   if (!pose_.valid) return;
   const Meters gap = metersBetween(basePosition(), pose_.coordinate);
-  if (lengthOf(gap) > kJumpDistance) return;
+  if (lengthOf(gap) > kJumpDistance) {
+    heading_ = baseHeading();
+    headingRate_ = 0;
+    return;
+  }
   const Meters base = along(baseHeading(), speed_);
   blend_ = gap;
   blendRate_ = {velocity_.east - base.east, velocity_.north - base.north};
@@ -84,6 +104,38 @@ LatLng VehicleMotion::basePosition() const {
   return offsetBy(freeAnchor_, along(fix_.heading, travel_));
 }
 
+std::optional<double> VehicleMotion::directionOf(const VehicleFix& fix) {
+  if (!fix.hasHeading || fix.speed < kDirectionSpeed) return std::nullopt;
+  return fix.heading;
+}
+
+RoutePath::Projection VehicleMotion::match(const VehicleFix& fix, std::optional<double> direction,
+                                           double predicted) {
+  const double reach = onRoute_ ? kRouteReleaseOffset : kRouteCaptureOffset;
+  const auto anywhere = [&](double oppositePenalty) {
+    return path_.projectOntoPass(fix.coordinate, {predicted, direction, oppositePenalty, reach},
+                                 path_.length(), path_.length());
+  };
+  RoutePath::Projection projection =
+      onRoute_ ? path_.projectOntoPass(fix.coordinate,
+                                       {predicted, direction, kTurningPenalty, reach},
+                                       kSearchBehind, kSearchAhead)
+               : anywhere(kTurningPenalty);
+  if (onRoute_ && projection.offset > reach) projection = anywhere(kTurningPenalty);
+  if (!direction) return projection;
+  const bool isWrongWay = projection.offset <= reach &&
+                          path_.opposes(*direction, projection.distance);
+  wrongWayFixes_ = isWrongWay ? wrongWayFixes_ + 1 : 0;
+  return wrongWayFixes_ < kWrongWayFixes ? projection : anywhere(kWrongWayPenalty);
+}
+
+double VehicleMotion::settledAt(double distance) {
+  const double drift = distance - fixTravel_;
+  strayFixes_ = standingFixes_ > 1 && std::abs(drift) > kStandstillNoise ? strayFixes_ + 1 : 0;
+  if (standingFixes_ < 2 || strayFixes_ >= kStrayFixes) return distance;
+  return fixTravel_ + kStandstillWeight * std::clamp(drift, -kStandstillNoise, kStandstillNoise);
+}
+
 void VehicleMotion::addFix(const VehicleFix& next) {
   if (!std::isfinite(next.coordinate.latitude) || !std::isfinite(next.coordinate.longitude)) return;
   if (hasFix_ && next.timestamp <= fix_.timestamp) return;
@@ -91,11 +143,21 @@ void VehicleMotion::addFix(const VehicleFix& next) {
 
   VehicleFix fix = next;
   fix.speed = std::isfinite(fix.speed) && fix.speed > kStandstillSpeed ? fix.speed : 0;
-  if (!fix.hasHeading || !std::isfinite(fix.heading)) {
-    fix.heading = hasFix_ ? fix_.heading : 0;
+  const double interval = hasFix_ ? fix.timestamp - fix_.timestamp : 0;
+  const bool measuresHeading = next.hasHeading && std::isfinite(next.heading);
+  bool showsDirection = measuresHeading;
+  if (!measuresHeading) {
+    fix.heading = fix_.heading;
+    fix.hasHeading = fix_.hasHeading;
+    const Meters move = metersBetween(fix_.coordinate, fix.coordinate);
+    if (hasFix_ && lengthOf(move) > kMeasurableMove) {
+      fix.heading = normalizeHeading(std::atan2(move.east, move.north) * 180.0 / kPi);
+      fix.hasHeading = true;
+      showsDirection = true;
+    }
   }
 
-  const double interval = hasFix_ ? fix.timestamp - fix_.timestamp : 0;
+  const double predicted = onRoute_ ? fixTravel_ + extrapolatedTravel(fix.timestamp) : matchedTravel_;
   if (hasFix_ && interval < kStopAfter) {
     const double measured = (fix.speed - fix_.speed) / std::max(interval, 0.2);
     acceleration_ = std::clamp((acceleration_ + measured) / 2, -kMaximumEstimatedAcceleration,
@@ -105,15 +167,21 @@ void VehicleMotion::addFix(const VehicleFix& next) {
   }
   if (fix.speed == 0) acceleration_ = 0;
 
-  RoutePath::Projection projection =
-      onRoute_ ? path_.projectNear(fix.coordinate, travel_, kSearchBehind, kSearchAhead)
-               : path_.project(fix.coordinate);
-  if (onRoute_ && projection.offset > kRouteReleaseOffset) projection = path_.project(fix.coordinate);
-  const double limit = onRoute_ ? kRouteReleaseOffset : kRouteCaptureOffset;
-  const bool opposite =
-      !onRoute_ && fix.speed > 0 && next.hasHeading &&
-      std::abs(wrapDegrees(fix.heading - path_.headingAt(projection.distance))) > kOppositeHeading;
-  const bool follows = projection.offset <= limit && !opposite;
+  std::optional<double> direction;
+  if (showsDirection) direction = directionOf(fix);
+  RoutePath::Projection projection = match(fix, direction, predicted);
+  const bool opposite = direction && (!onRoute_ || wrongWayFixes_ >= kWrongWayFixes) &&
+                        path_.opposes(*direction, projection.distance);
+  const bool follows =
+      projection.offset <= (onRoute_ ? kRouteReleaseOffset : kRouteCaptureOffset) && !opposite;
+  if (follows && !measuresHeading) {
+    fix.heading = path_.headingAt(projection.distance);
+    fix.hasHeading = true;
+  }
+  if (!fix.hasHeading) {
+    fix.speed = 0;
+    acceleration_ = 0;
+  }
 
   const bool first = !hasFix_;
   const bool wasOnRoute = onRoute_;
@@ -122,11 +190,15 @@ void VehicleMotion::addFix(const VehicleFix& next) {
   hasFix_ = true;
 
   if (follows) {
+    standingFixes_ = wasOnRoute && fix.speed == 0 && next.speed >= 0 ? standingFixes_ + 1 : 0;
+    projection.distance = settledAt(projection.distance);
     const bool continues = hasPrevious_;
-    hasPrevious_ = !first && wasOnRoute && interval <= kMaximumSpan;
+    const bool relocated = std::abs(projection.distance - predicted) > kRelocation;
+    hasPrevious_ = !first && wasOnRoute && !relocated && interval <= kMaximumSpan;
     previousTravel_ = std::min(fixTravel_, projection.distance);
     previousTimestamp_ = previous.timestamp;
     fixTravel_ = projection.distance;
+    matchedTravel_ = fixTravel_;
     if (hasPrevious_) {
       const double average = (fixTravel_ - previousTravel_) / interval;
       entrySpeed_ = std::min(continues ? exitSpeed_ : previous.speed, 3 * average);
@@ -135,12 +207,18 @@ void VehicleMotion::addFix(const VehicleFix& next) {
                               std::max(average, steady) + kSpeedTolerance);
       exitSpeed_ = std::min(exitSpeed_, 3 * average);
     }
-    const double expected =
-        std::clamp(hasClock_ ? targetAt(clock_).travel : fixTravel_, 0.0, path_.length());
-    if (first || !wasOnRoute || std::abs(expected - travel_) > kJumpDistance) {
+    const Target target = hasClock_ ? targetAt(clock_) : Target{fixTravel_, speed_, 0};
+    const double expected = std::clamp(target.travel, 0.0, path_.length());
+    const double tolerance = interval > kMaximumSpan ? kRelocationAfterGap : kRelocation;
+    const bool overshot = standingFixes_ > 0 && travel_ - expected > kOvershoot;
+    if (first || !wasOnRoute) {
       rebase(true, first ? fixTravel_ : expected, {});
+    } else if (overshot || std::abs(expected - travel_) > tolerance) {
+      speed_ = target.speed;
+      rebase(true, expected, {});
     }
   } else {
+    standingFixes_ = 0;
     fixTravel_ = 0;
     rebase(false, hasClock_ ? extrapolatedTravel(clock_) : 0, fix.coordinate);
   }

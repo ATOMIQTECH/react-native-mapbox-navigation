@@ -140,7 +140,7 @@ RNMBNFrame rnmbn_guidance_advance(RNMBNGuidance *guidance, RNMBNViewport viewpor
   if (viewport.overview) {
     const rnmbn::RoutePath &path = guidance->motion.path();
     const rnmbn::MapArea area = path.empty() ? rnmbn::MapArea::around(pose.coordinate)
-                                             : path.areaFrom(pose.routeDistance);
+                                             : path.areaFrom(guidance->motion.coveredDistance());
     camera = guidance->camera.overview(pose, area, view, overrides, now);
   } else {
     const rnmbn::CameraGuidance steps =
