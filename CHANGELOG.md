@@ -60,9 +60,13 @@
 - Android: the map renders at 60 fps at most, like on iOS, instead of 120 on
   high-refresh screens.
 - Android: the route line no longer logs dozens of SDK errors per second while driving.
+- Android: closing navigation shuts the Mapbox navigator down. Its motion sensors used
+  to stay on until the app exited; now they go off within a few seconds.
 
 ### Fixed
 
+- Android: closed navigation maps are freed. Each one used to stay in memory until the
+  app exited.
 - Android: clearing `colors` returns the route line to its default colours.
 - Android: `nativeFloatingButtons.showAudioGuidanceButton` now hides the mute button.
 - Android: no blank strip stays under the maneuver banner after its second row goes

@@ -29,9 +29,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.ViewModelStoreOwner
-import androidx.savedstate.SavedStateRegistryOwner
 import com.mapbox.api.directions.v5.models.BannerInstructions
 import com.mapbox.api.directions.v5.models.Bearing
 import com.mapbox.maps.EdgeInsets
@@ -297,6 +294,7 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
   private var placeholderView: TextView? = null
   private var immersiveNavBarsHidden = false
   private var attachedMapView: MapView? = null
+  private var sessionLifecycle: SessionLifecycle? = null
   private var ornamentBottomMargin: Double? = null
   private var overlaySheetHeight = 0.0
   private var appliedStyleUri: String? = null
@@ -1309,7 +1307,8 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
       ViewGroup.LayoutParams.MATCH_PARENT
     )
     // WARNING: must precede addView, or the MapView binds to the screen fragment's lifecycle and is destroyed when a screen covers it.
-    attachViewTreeOwnersIfPossible(this, activity)
+    val lifecycle = keepSessionLifecycle(activity)
+    lifecycle.own(nativeLayer)
     nativeLayer.addView(mapView)
     attachedMapView = mapView
     appliedStyleUri = resolveStyleUri()
@@ -1346,7 +1345,7 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
     routeLineRenderer = RouteLineRenderer(
       nav, mapView, routeLineTracksTraversal, buildRouteLineColorResources()
     ).also { it.start() }
-    nav.installComponents(activity) {
+    nav.installComponents(lifecycle) {
       routeArrowInstallation = routeArrow(mapView) {
         buildRouteArrowOptions(activity)?.let { options = it }
       }
@@ -1399,7 +1398,7 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
   private fun installManeuverComponentIfNeeded() {
     if (!showsManeuverView || maneuverView != null) return
     val nav = mapboxNavigation ?: return
-    if (attachedMapView == null) return
+    val lifecycle = sessionLifecycle ?: return
     val activity = expoAppContext.currentActivity as? AppCompatActivity ?: return
     val maneuver = MapboxManeuverView(activity)
     maneuverView = maneuver
@@ -1407,7 +1406,7 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
     guidanceRenderer?.topBanner = maneuver
     controls?.setBanner(maneuver)
     runCatching {
-      nav.installComponents(activity) {
+      nav.installComponents(lifecycle) {
         maneuverInstallation = maneuver(maneuver) {
           distanceFormatterOptions = DistanceFormatterOptions.Builder(activity)
             .unitType(resolveUnitType())
@@ -1470,11 +1469,12 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
     val nav = mapboxNavigation ?: return
     val activity = expoAppContext.currentActivity as? AppCompatActivity ?: return
     val mapView = attachedMapView ?: return
+    val lifecycle = sessionLifecycle ?: return
 
     runCatching {
       routeArrowInstallation?.uninstall()
       routeArrowInstallation = null
-      nav.installComponents(activity) {
+      nav.installComponents(lifecycle) {
         routeArrowInstallation = routeArrow(mapView) {
           buildRouteArrowOptions(activity)?.let { options = it }
         }
@@ -1820,6 +1820,9 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
 
 
 
+  private fun keepSessionLifecycle(activity: AppCompatActivity): SessionLifecycle =
+    sessionLifecycle ?: SessionLifecycle(activity).also { sessionLifecycle = it }
+
   private fun ensureNavigation() {
     if (mapboxNavigation != null) return
 
@@ -1829,7 +1832,7 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
         MapboxNavigationApp.setup(buildNavigationOptions())
         appliedDistanceUnit = distanceUnit
       }
-      activity?.let { MapboxNavigationApp.attach(it) }
+      activity?.let { MapboxNavigationApp.attach(keepSessionLifecycle(it)) }
     }.onFailure { throwable ->
       Log.w(TAG, "MapboxNavigationApp setup failed", throwable)
     }
@@ -2270,8 +2273,9 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
     guidanceRenderer = null
     attachedMapView?.let { mapView ->
       clearNavigationMarkers(mapView)
+      // WARNING: the closing screen marks its views as in transition, and Android keeps the parent of a view removed in that state.
+      nativeLayer.endViewTransition(mapView)
       runCatching { nativeLayer.removeView(mapView) }
-      runCatching { mapView.onStop() }
       runCatching { mapView.onDestroy() }
         .onFailure { Log.w(TAG, "MapView.onDestroy failed", it) }
     }
@@ -2303,6 +2307,8 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
     }
     mapboxNavigation = null
     rerouteController = null
+    sessionLifecycle?.end()
+    sessionLifecycle = null
 
     hidePlaceholder()
     hasRequestedRoute = false
@@ -2909,35 +2915,6 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
     val renderer = guidanceRenderer ?: return
     renderer.takeCamera(GuidanceRenderer.CameraMode.FOLLOWING)
     setCameraFollowingState(true, reason)
-  }
-
-  private fun attachViewTreeOwnersIfPossible(view: View, activity: android.app.Activity?) {
-    if (activity == null) return
-
-    val lifecycleOwner = activity as? LifecycleOwner
-    val viewModelStoreOwner = activity as? ViewModelStoreOwner
-    val savedStateRegistryOwner = activity as? SavedStateRegistryOwner
-
-    runCatching {
-      val cls = Class.forName("androidx.lifecycle.ViewTreeLifecycleOwner")
-      val set = cls.getMethod("set", View::class.java, LifecycleOwner::class.java)
-      if (lifecycleOwner != null) set.invoke(null, view, lifecycleOwner)
-      Log.i(TAG, "Attached ViewTreeLifecycleOwner ($EMBEDDED_BUILD)")
-    }
-
-    runCatching {
-      val cls = Class.forName("androidx.lifecycle.ViewTreeViewModelStoreOwner")
-      val set = cls.getMethod("set", View::class.java, ViewModelStoreOwner::class.java)
-      if (viewModelStoreOwner != null) set.invoke(null, view, viewModelStoreOwner)
-      Log.i(TAG, "Attached ViewTreeViewModelStoreOwner ($EMBEDDED_BUILD)")
-    }
-
-    runCatching {
-      val cls = Class.forName("androidx.savedstate.ViewTreeSavedStateRegistryOwner")
-      val set = cls.getMethod("set", View::class.java, SavedStateRegistryOwner::class.java)
-      if (savedStateRegistryOwner != null) set.invoke(null, view, savedStateRegistryOwner)
-      Log.i(TAG, "Attached ViewTreeSavedStateRegistryOwner ($EMBEDDED_BUILD)")
-    }
   }
 
   private fun showPlaceholder(message: String) {
