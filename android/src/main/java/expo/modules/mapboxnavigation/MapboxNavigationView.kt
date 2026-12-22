@@ -1329,7 +1329,7 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
     controls.setSheetHeight(overlaySheetHeight)
     controls.setFollowing(isCameraFollowing)
 
-    guidanceRenderer = GuidanceRenderer(mapView).also { renderer ->
+    guidanceRenderer = GuidanceRenderer(mapView, lifecycle.lifecycle).also { renderer ->
       nav.getNavigationRoutes().firstOrNull()?.let(renderer::setRoute)
       renderer.start()
       renderer.showVehicle(locationPuckStates)

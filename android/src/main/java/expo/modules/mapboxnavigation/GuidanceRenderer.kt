@@ -4,6 +4,9 @@ import android.animation.ValueAnimator
 import android.view.Choreographer
 import android.view.View
 import androidx.core.view.isVisible
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import com.mapbox.common.location.Location
 import com.mapbox.geojson.Point
 import com.mapbox.maps.CameraOptions
@@ -17,7 +20,10 @@ import com.mapbox.navigation.base.route.NavigationRoute
 import com.mapbox.navigation.ui.maps.puck.LocationPuckOptions
 import java.util.concurrent.CopyOnWriteArraySet
 
-internal class GuidanceRenderer(private val mapView: MapView) : LocationProvider, Choreographer.FrameCallback {
+internal class GuidanceRenderer(
+  private val mapView: MapView,
+  private val lifecycle: Lifecycle
+) : LocationProvider, Choreographer.FrameCallback, View.OnAttachStateChangeListener, LifecycleEventObserver {
   enum class CameraMode { FOLLOWING, OVERVIEW }
 
   private val engine = GuidanceEngine()
@@ -27,16 +33,20 @@ internal class GuidanceRenderer(private val mapView: MapView) : LocationProvider
   private val density = mapView.resources.displayMetrics.density.toDouble()
   private val immediately: ValueAnimator.() -> Unit = { duration = 0 }
   private val trafficControls = TrafficControlLayer(mapView)
-  private val deviceStrain = DeviceStrain(mapView.context) { isStrained ->
-    setFrameRate(if (isStrained) STRAINED_FRAMES_PER_SECOND else FRAMES_PER_SECOND)
+  private val deviceStrain = DeviceStrain(mapView.context) {
+    isStrained = it
+    updateFrameRate()
   }
   private var routeGeometry: String? = null
   private var vehicleStates: Map<String, Map<String, Any>>? = null
   private var cameraMode: CameraMode? = null
   private var needsDraw = true
   private var isRunning = false
+  private var isAttached = mapView.isAttachedToWindow
+  private var isDrawing = false
+  private var isStrained = false
   private var frameInterval = 0L
-  private var lastFrameTime = 0L
+  private var nextFrameTime = 0L
 
   var pitch: Double? = null
   var zoom: Double? = null
@@ -65,7 +75,9 @@ internal class GuidanceRenderer(private val mapView: MapView) : LocationProvider
       enabled = true
     }
     deviceStrain.start()
-    Choreographer.getInstance().postFrameCallback(this)
+    mapView.addOnAttachStateChangeListener(this)
+    lifecycle.addObserver(this)
+    updateDrawing()
   }
 
   fun stop() {
@@ -73,7 +85,9 @@ internal class GuidanceRenderer(private val mapView: MapView) : LocationProvider
     isRunning = false
     deviceStrain.stop()
     cameraMode = null
-    Choreographer.getInstance().removeFrameCallback(this)
+    mapView.removeOnAttachStateChangeListener(this)
+    lifecycle.removeObserver(this)
+    updateDrawing()
     consumers.clear()
     engine.release()
   }
@@ -109,10 +123,13 @@ internal class GuidanceRenderer(private val mapView: MapView) : LocationProvider
     engine.startCamera(mapView.mapboxMap.cameraState, density)
     cameraMode = mode
     needsDraw = true
+    updateFrameRate()
   }
 
   fun releaseCamera() {
+    if (cameraMode == null) return
     cameraMode = null
+    updateFrameRate()
   }
 
   fun styleDidLoad() {
@@ -128,12 +145,26 @@ internal class GuidanceRenderer(private val mapView: MapView) : LocationProvider
     consumers.remove(locationConsumer)
   }
 
+  override fun onViewAttachedToWindow(view: View) {
+    isAttached = true
+    updateDrawing()
+  }
+
+  override fun onViewDetachedFromWindow(view: View) {
+    isAttached = false
+    updateDrawing()
+  }
+
+  override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) = updateDrawing()
+
   override fun doFrame(frameTimeNanos: Long) {
-    if (!isRunning) return
-    Choreographer.getInstance().postFrameCallback(this)
-    if (!mapView.isAttachedToWindow || mapView.width == 0) return
-    if (frameTimeNanos - lastFrameTime < frameInterval * EARLIEST_FRAME) return
-    lastFrameTime = frameTimeNanos
+    if (!isDrawing) return
+    Choreographer.getInstance().apply {
+      removeFrameCallback(this@GuidanceRenderer)
+      postFrameCallback(this@GuidanceRenderer)
+    }
+    if (mapView.width == 0 || frameTimeNanos < nextFrameTime - FRAME_TOLERANCE_NANOS) return
+    nextFrameTime = nextFrameTime.coerceIn(frameTimeNanos - frameInterval, frameTimeNanos) + frameInterval
     viewport.update(
       width = mapView.width / density,
       height = mapView.height / density,
@@ -160,9 +191,19 @@ internal class GuidanceRenderer(private val mapView: MapView) : LocationProvider
     }
   }
 
-  private fun setFrameRate(framesPerSecond: Int) {
+  private fun updateDrawing() {
+    val shouldDraw = isRunning && isAttached && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+    if (shouldDraw == isDrawing) return
+    isDrawing = shouldDraw
+    needsDraw = true
+    val choreographer = Choreographer.getInstance()
+    if (shouldDraw) choreographer.postFrameCallback(this) else choreographer.removeFrameCallback(this)
+  }
+
+  private fun updateFrameRate() {
+    val framesPerSecond = if (isStrained) STRAINED_FRAMES_PER_SECOND else FRAMES_PER_SECOND
     frameInterval = NANOS_PER_SECOND / framesPerSecond
-    mapView.setMaximumFps(framesPerSecond)
+    if (isStrained || cameraMode != null) mapView.setMaximumFps(framesPerSecond) else mapView.clearMaximumFps()
   }
 
   private fun cameraOptions(): CameraOptions =
@@ -185,6 +226,6 @@ internal class GuidanceRenderer(private val mapView: MapView) : LocationProvider
     const val FRAMES_PER_SECOND = 60
     const val STRAINED_FRAMES_PER_SECOND = 30
     const val NANOS_PER_SECOND = 1_000_000_000L
-    const val EARLIEST_FRAME = 0.75
+    const val FRAME_TOLERANCE_NANOS = 2_000_000L
   }
 }
