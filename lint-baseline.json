@@ -107,7 +107,6 @@
     "typescript(prefer-nullish-coalescing)": 4,
     "typescript(strict-boolean-expressions)": 14,
     "unicorn(consistent-function-scoping)": 2,
-    "unicorn(no-lonely-if)": 1,
     "unicorn(no-useless-undefined)": 5
   },
   "src/resolveLocationPuck.ts": {

@@ -199,6 +199,7 @@ type NativeViewProps = Omit<MapboxNavigationViewProps, 'locationPuck'> &
   ViewProps & {
     locationPuck?: NativeLocationPuckOptions
     journeyDataEnabled?: boolean
+    overlaySheetHeight?: number
   }
 
 let journeyDataListenerCount = 0
@@ -280,11 +281,8 @@ function normalizeViewProps(props: MapboxNavigationViewProps & ViewProps): Nativ
   }
 
   if (overlayModeActive) {
-    if (Platform.OS === 'android') {
-      showsTripProgress = false
-      showsActionButtons = false
-      showCancelButton = false
-    }
+    showsTripProgress ??= false
+    showCancelButton ??= false
   }
 
   const wrappedOnLocationChange = props.onLocationChange
@@ -954,8 +952,19 @@ export function MapboxNavigationView(props: MapboxNavigationViewProps & ViewProp
       ...normalizeViewProps(propsWithBottomSheet),
       journeyDataEnabled:
         journeyListenersExist || propsWithBottomSheet.onJourneyDataChange !== undefined,
+      overlaySheetHeight:
+        useOverlayBottomSheet && sheetState !== 'hidden'
+          ? collapsedHeight - collapsedBottomOffset
+          : 0,
     }),
-    [propsWithBottomSheet, journeyListenersExist]
+    [
+      propsWithBottomSheet,
+      journeyListenersExist,
+      useOverlayBottomSheet,
+      sheetState,
+      collapsedHeight,
+      collapsedBottomOffset,
+    ]
   )
   const useOverlayTelemetry =
     useOverlayBottomSheet ||
