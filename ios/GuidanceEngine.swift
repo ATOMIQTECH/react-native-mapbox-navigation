@@ -50,7 +50,7 @@ final class GuidanceEngine {
       RNMBNFix(
         latitude: location.coordinate.latitude,
         longitude: location.coordinate.longitude,
-        speed: max(0, location.speed),
+        speed: location.speed,
         heading: location.course,
         timestamp: CACurrentMediaTime() - age
       )

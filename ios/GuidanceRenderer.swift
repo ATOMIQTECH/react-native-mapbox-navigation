@@ -26,12 +26,15 @@ final class GuidanceRenderer {
   private let vehicle: VehicleLayer
   private let trafficControls: TrafficControlLayer
   private weak var navigationMapView: NavigationMapView?
+  private weak var window: UIWindow?
   private var displayLink: CADisplayLink?
   private var cameraStates: AnyCancellable?
   private var deviceStrain: AnyCancellable?
+  private var backgroundChanges: AnyCancellable?
   private var cameraMode: CameraMode?
   private var routeShape: [CLLocationCoordinate2D] = []
   private var needsDraw = true
+  private var isInBackground = false
   private var drawnFraction = -1.0
   private var appearanceRequest = 0
 
@@ -61,7 +64,7 @@ final class GuidanceRenderer {
     ]
   }
 
-  init(navigationMapView: NavigationMapView) {
+  init(navigationMapView: NavigationMapView, window: UIWindow?) {
     self.navigationMapView = navigationMapView
     let mapView = navigationMapView.mapView
     vehicle = VehicleLayer(mapView: mapView, appearance: navigationMapView.puckType)
@@ -78,16 +81,23 @@ final class GuidanceRenderer {
     transition.renderer = self
     navigationMapView.navigationCamera.cameraStateTransition.cancelPendingTransition()
     navigationMapView.navigationCamera.cameraStateTransition = transition
-    if navigationMapView.navigationCamera.currentCameraState == .following {
-      takeCamera(.following)
-    }
+    follow(navigationMapView.navigationCamera.currentCameraState)
     cameraStates = navigationMapView.navigationCamera.cameraStates.sink { [weak self] state in
-      if state == .idle { self?.releaseCamera() }
+      self?.follow(state)
     }
 
     let link = CADisplayLink(target: FrameTarget(self), selector: #selector(FrameTarget.tick(_:)))
     link.add(to: .main, forMode: .common)
     displayLink = link
+
+    let center = NotificationCenter.default
+    backgroundChanges = center.publisher(for: UIScene.didEnterBackgroundNotification)
+      .merge(with: center.publisher(for: UIScene.willEnterForegroundNotification))
+      .sink { [weak self] change in
+        guard let self, let scene = self.window?.windowScene, change.object as? UIScene === scene else { return }
+        self.isInBackground = change.name == UIScene.didEnterBackgroundNotification
+        self.updateDrawing()
+      }
 
     let framesPerSecond = mapView.preferredFramesPerSecond
     deviceStrain = DeviceStrain.changes.sink { [weak mapView, weak link] isStrained in
@@ -95,6 +105,13 @@ final class GuidanceRenderer {
       mapView?.preferredFramesPerSecond = rate
       link?.preferredFramesPerSecond = rate
     }
+    move(to: window)
+  }
+
+  func move(to window: UIWindow?) {
+    self.window = window
+    isInBackground = window?.windowScene?.activationState == .background
+    updateDrawing()
   }
 
   func stop() {
@@ -102,6 +119,7 @@ final class GuidanceRenderer {
     displayLink = nil
     cameraStates = nil
     deviceStrain = nil
+    backgroundChanges = nil
     cameraMode = nil
     vehicle.remove()
     trafficControls.remove()
@@ -151,6 +169,19 @@ final class GuidanceRenderer {
 
   func releaseCamera() {
     cameraMode = nil
+  }
+
+  private func follow(_ state: NavigationCameraState) {
+    switch state {
+    case .idle: releaseCamera()
+    case .following: if cameraMode != .following { takeCamera(.following) }
+    case .overview: if cameraMode != .overview { takeCamera(.overview) }
+    }
+  }
+
+  private func updateDrawing() {
+    displayLink?.isPaused = window == nil || isInBackground
+    needsDraw = true
   }
 
   fileprivate func render(at time: CFTimeInterval) {

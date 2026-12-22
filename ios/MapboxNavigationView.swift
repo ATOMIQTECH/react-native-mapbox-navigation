@@ -113,7 +113,7 @@ class MapboxNavigationView: ExpoView {
   var keepAliveWhenDetached: Bool = false {
     didSet {
       if !keepAliveWhenDetached, isDetachedWhileAlive {
-        endDetachedSession()
+        cleanupNavigation()
       }
     }
   }
@@ -366,6 +366,7 @@ class MapboxNavigationView: ExpoView {
   
   override func didMoveToWindow() {
     super.didMoveToWindow()
+    guidanceRenderer?.move(to: window)
 
     if window != nil && enabled {
       windowGraceTeardown.cancel()
@@ -392,7 +393,7 @@ class MapboxNavigationView: ExpoView {
     isDetachedWhileAlive = true
     detachedTeardown.schedule(after: Self.detachedSessionLifetime) { [weak self] in
       guard let self, self.isDetachedWhileAlive, self.window == nil else { return }
-      self.endDetachedSession()
+      self.cleanupNavigation()
       self.dispatchCancelNavigation([:])
     }
   }
@@ -406,7 +407,8 @@ class MapboxNavigationView: ExpoView {
     }
     viewController.view.frame = bounds
     applyCameraPadding()
-    resumeCameraFollowingInternal(reason: "reattach")
+    if isCameraFollowing { resumeCameraFollowingInternal(reason: "reattach") }
+    setCameraFollowingState(isCameraFollowing, reason: "reattach", force: true)
     if let mainRoute = viewController.mapboxNavigation.tripSession().currentNavigationRoutes?.mainRoute {
       emitRouteChange(navigationRoute: mainRoute)
     }
@@ -416,10 +418,6 @@ class MapboxNavigationView: ExpoView {
     } else if let lastBannerPayload {
       dispatchBannerInstruction(lastBannerPayload)
     }
-  }
-
-  private func endDetachedSession() {
-    cleanupNavigation()
   }
 
   private func handleEnabledChange() {
@@ -497,7 +495,7 @@ class MapboxNavigationView: ExpoView {
     }
     NavigationSessionRegistry.shared.registerYieldHandler(owner: sessionOwner) { [weak self] in
       guard let self, self.isDetachedWhileAlive, self.window == nil else { return false }
-      self.endDetachedSession()
+      self.cleanupNavigation()
       return true
     }
     NavigationSessionRegistry.shared.registerAdvanceLegHandler(owner: sessionOwner) { [weak self] in
@@ -2241,13 +2239,11 @@ class MapboxNavigationView: ExpoView {
   private func handleMapPanGesture(_ gesture: UIPanGestureRecognizer) {
     let translation = gesture.translation(in: self)
     guard gesture.state == .changed, abs(translation.y) + abs(translation.x) > 8 else { return }
-    guard let navigationCamera = navigationViewController?.navigationMapView?.navigationCamera,
-          navigationCamera.currentCameraState != .idle else {
-      setCameraFollowingState(false, reason: "gesture")
-      return
+    if let navigationCamera = navigationViewController?.navigationMapView?.navigationCamera,
+       navigationCamera.currentCameraState != .idle {
+      pendingCameraReason = "gesture"
+      navigationCamera.stop()
     }
-    pendingCameraReason = "gesture"
-    navigationCamera.stop()
     setCameraFollowingState(false, reason: "gesture")
   }
 
@@ -2559,7 +2555,7 @@ class MapboxNavigationView: ExpoView {
   private func startGuidanceRenderer(on viewController: NavigationViewController, route: Route) {
     guard let navigationMapView = viewController.navigationMapView else { return }
     guidanceRenderer?.stop()
-    let renderer = GuidanceRenderer(navigationMapView: navigationMapView)
+    let renderer = GuidanceRenderer(navigationMapView: navigationMapView, window: window)
     renderer.trimsTravelledRoute = routeLineTracksTraversal
     renderer.showsTrafficControls = annotatesIntersectionsAlongRoute
     renderer.setRoute(route)

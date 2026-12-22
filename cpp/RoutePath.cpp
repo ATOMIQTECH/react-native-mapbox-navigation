@@ -13,6 +13,11 @@ constexpr double kMinimumSegment = 0.01;
 constexpr double kHeadingBehind = 4.0;
 constexpr double kHeadingAhead = 8.0;
 constexpr double kMinimumChord = 2.0;
+constexpr double kOtherPassPenalty = 20.0;
+constexpr double kPassSeparation = 100.0;
+constexpr double kOutOfReachPenalty = 1000.0;
+constexpr double kOppositeHeading = 110.0;
+constexpr double kOppositeCosine = -0.34202014332566871;
 
 double radians(double degrees) { return degrees * kPi / 180.0; }
 
@@ -126,6 +131,10 @@ double RoutePath::headingAt(double distance) const {
   return headingOf(metersBetween(points_[index], points_[index + 1]));
 }
 
+bool RoutePath::opposes(double heading, double distance) const {
+  return std::abs(wrapDegrees(heading - headingAt(distance))) > kOppositeHeading;
+}
+
 double RoutePath::drawnFractionAt(double distance) const {
   if (empty() || drawn_.back() <= 0) return 0;
   const double clamped = std::clamp(distance, 0.0, length());
@@ -142,20 +151,22 @@ MapArea RoutePath::areaFrom(double distance) const {
   return remaining_[segmentAt(std::clamp(distance, 0.0, length())) + 1].including(here);
 }
 
+RoutePath::Projection RoutePath::projectOnto(std::size_t segment, LatLng point) const {
+  const Meters span = metersBetween(points_[segment], points_[segment + 1]);
+  const Meters target = metersBetween(points_[segment], point);
+  const double squared = span.east * span.east + span.north * span.north;
+  const double fraction =
+      std::clamp((target.east * span.east + target.north * span.north) / squared, 0.0, 1.0);
+  return {cumulative_[segment] + (cumulative_[segment + 1] - cumulative_[segment]) * fraction,
+          std::hypot(target.east - span.east * fraction, target.north - span.north * fraction)};
+}
+
 RoutePath::Projection RoutePath::projectRange(LatLng point, std::size_t first,
                                               std::size_t last) const {
   Projection best{0, std::numeric_limits<double>::infinity()};
   for (std::size_t index = first; index <= last; ++index) {
-    const Meters segment = metersBetween(points_[index], points_[index + 1]);
-    const Meters target = metersBetween(points_[index], point);
-    const double squared = segment.east * segment.east + segment.north * segment.north;
-    const double fraction = std::clamp(
-        (target.east * segment.east + target.north * segment.north) / squared, 0.0, 1.0);
-    const double offset = std::hypot(target.east - segment.east * fraction,
-                                     target.north - segment.north * fraction);
-    if (offset < best.offset) {
-      best = {cumulative_[index] + (cumulative_[index + 1] - cumulative_[index]) * fraction, offset};
-    }
+    const Projection candidate = projectOnto(index, point);
+    if (candidate.offset < best.offset) best = candidate;
   }
   return best;
 }
@@ -181,6 +192,33 @@ RoutePath::Projection RoutePath::projectNear(LatLng point, double distance, doub
   if (empty()) return {0, std::numeric_limits<double>::infinity()};
   return projectRange(point, segmentAt(std::max(0.0, distance - behind)),
                       segmentAt(std::min(length(), distance + ahead)));
+}
+
+RoutePath::Projection RoutePath::projectOntoPass(LatLng point, const PassHint& hint,
+                                                 double behind, double ahead) const {
+  Projection best{0, std::numeric_limits<double>::infinity()};
+  if (empty()) return best;
+  const double angle = radians(hint.heading.value_or(0));
+  const Meters facing{std::sin(angle), std::cos(angle)};
+  double lowest = std::numeric_limits<double>::infinity();
+  const std::size_t last = segmentAt(std::min(length(), hint.expected + ahead));
+  for (std::size_t index = segmentAt(std::max(0.0, hint.expected - behind)); index <= last; ++index) {
+    const Projection candidate = projectOnto(index, point);
+    if (candidate.offset >= lowest) continue;
+    const double detour = (candidate.distance - hint.expected) / kPassSeparation;
+    double cost = candidate.offset + kOtherPassPenalty * detour * detour / (1 + detour * detour);
+    if (candidate.offset > hint.reach) cost += kOutOfReachPenalty;
+    if (hint.heading) {
+      const Meters road = metersBetween(points_[index], points_[index + 1]);
+      const double along = road.east * facing.east + road.north * facing.north;
+      if (along < kOppositeCosine * lengthOf(road)) cost += hint.oppositePenalty;
+    }
+    if (cost < lowest) {
+      lowest = cost;
+      best = candidate;
+    }
+  }
+  return best;
 }
 
 }

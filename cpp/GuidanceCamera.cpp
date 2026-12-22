@@ -68,6 +68,12 @@ bool isChained(const CameraGuidance& guidance) {
          guidance.distanceToNextManeuver < kChainedManeuverGap;
 }
 
+bool isFinite(const CameraViewport& viewport) {
+  const CameraInsets& insets = viewport.insets;
+  return std::isfinite(viewport.width + viewport.height + insets.top + insets.left + insets.bottom +
+                       insets.right);
+}
+
 double easeInOut(double fraction) {
   const double clamped = std::clamp(fraction, 0.0, 1.0);
   return clamped * clamped * clamped * (clamped * (clamped * 6 - 15) + 10);
@@ -143,7 +149,7 @@ CameraFrame GuidanceCamera::advance(const VehiclePose& pose, const CameraGuidanc
                                     const CameraViewport& viewport,
                                     const CameraOverrides& overrides, double now) {
   const double usable = viewport.height - viewport.insets.top - viewport.insets.bottom;
-  if (!pose.valid || viewport.width <= 0 || usable <= 0) return {};
+  if (!pose.valid || !isFinite(viewport) || viewport.width <= 0 || usable <= 0) return {};
 
   const double lookahead = targetLookahead(pose, guidance);
   const double pitch =
@@ -181,7 +187,7 @@ CameraFrame GuidanceCamera::overview(const VehiclePose& pose, const MapArea& are
       viewport.insets.right + kOverviewSideMargin};
   const double width = viewport.width - padding.left - padding.right;
   const double height = viewport.height - padding.top - padding.bottom;
-  if (!pose.valid || width <= 0 || height <= 0) return {};
+  if (!pose.valid || !isFinite(viewport) || width <= 0 || height <= 0) return {};
 
   const MapArea shown = area.including(MapArea::around(pose.coordinate));
   const double radiansPerPoint =

@@ -189,6 +189,39 @@ TEST("frames that would not move a pixel are skipped, and movement never builds 
   EXPECT_TRUE(drawnFrames(25) == 600);
 }
 
+TEST("the overview keeps showing only what is left when the car leaves the route") {
+  std::vector<double> pairs;
+  const RoutePath path(buildRoad(kOrigin, 0, {{20000, 0}}));
+  for (const LatLng& point : buildRoad(kOrigin, 0, {{20000, 0}})) {
+    pairs.push_back(point.latitude);
+    pairs.push_back(point.longitude);
+  }
+  RNMBNGuidance* guidance = rnmbn_guidance_create();
+  rnmbn_guidance_set_route(guidance, pairs.data(), pairs.size() / 2, nullptr, 0, nullptr, 0);
+  const RNMBNViewport viewport{393, 852, 180, 0, 120, 0, kNone, kNone, 3, true, true};
+  double before = 0;
+  for (int second = 0; second < 12; ++second) {
+    const LatLng at = offsetBy(path.coordinateAt(18000 + std::min(second, 5) * 14),
+                               {std::max(0, second - 5) * 14.0, 0});
+    rnmbn_guidance_add_fix(guidance, {at.latitude, at.longitude, 14, second > 5 ? 90.0 : 0.0, double(second)});
+    RNMBNFrame frame;
+    for (int step = 1; step <= 60; ++step) frame = rnmbn_guidance_advance(guidance, viewport, second + step / 60.0);
+    EXPECT_TRUE(frame.onRoute == (second < 7));
+    if (second == 5) before = frame.camera.zoom;
+    if (second > 5) EXPECT_NEAR(frame.camera.zoom, before, 0.3);
+  }
+  rnmbn_guidance_destroy(guidance);
+}
+
+TEST("a broken start camera is ignored") {
+  RNMBNGuidance* guidance = rnmbn_guidance_create();
+  const RNMBNViewport viewport{393, 852, 180, 0, 120, 0, kNone, kNone, 3, false, true};
+  rnmbn_guidance_start_camera(guidance, {kOrigin.latitude, kOrigin.longitude, kNone, 0, 0, 0, 0, 0, 0});
+  rnmbn_guidance_add_fix(guidance, {kOrigin.latitude, kOrigin.longitude, 10, 0, 0});
+  EXPECT_TRUE(std::isfinite(rnmbn_guidance_advance(guidance, viewport, 0.1).camera.zoom));
+  rnmbn_guidance_destroy(guidance);
+}
+
 TEST("the C interface drives a whole trip with car and camera locked together") {
   const std::vector<LatLng> road = buildRoad(kOrigin, 30, cityBends());
   std::vector<double> pairs;

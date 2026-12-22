@@ -100,7 +100,7 @@ internal class GuidanceEngine {
       handle,
       location.latitude,
       location.longitude,
-      (location.speed ?: 0.0).coerceAtLeast(0.0),
+      location.speed ?: -1.0,
       location.bearing ?: Double.NaN,
       System.nanoTime() / NANOS_PER_SECOND - age
     )
