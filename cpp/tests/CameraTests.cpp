@@ -1,4 +1,9 @@
 #include "../GuidanceCamera.h"
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
 #include "Check.h"
 
 using namespace rnmbn;

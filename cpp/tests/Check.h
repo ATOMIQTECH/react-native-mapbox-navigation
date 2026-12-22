@@ -1,8 +1,10 @@
 #pragma once
 
+#include <cmath>
 #include <cstdio>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 struct TestCase {
