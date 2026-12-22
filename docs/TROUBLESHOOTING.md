@@ -7,16 +7,15 @@ The config plugin validates token shape during prebuild.
 Check that:
 
 - `EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN` exists and starts with `pk.`
-- `MAPBOX_DOWNLOADS_TOKEN` exists and starts with `sk.`
-- the downloads token has `DOWNLOADS:READ`
+- `MAPBOX_DOWNLOADS_TOKEN`, if you set it, starts with `sk.` and has `DOWNLOADS:READ`
 
 ## Android Build Cannot Resolve Mapbox Dependencies
 
-The plugin injects the Mapbox Maven repository, but native builds still need the downloads token available in the environment or Gradle properties at build time.
+The plugin injects the Mapbox Maven repository, which needs no token. A 401 means an invalid or expired `MAPBOX_DOWNLOADS_TOKEN` is set somewhere.
 
 Check:
 
-- `MAPBOX_DOWNLOADS_TOKEN` is exported in the shell running the build
+- `MAPBOX_DOWNLOADS_TOKEN` is either valid or removed from your environment and Gradle properties
 - you rebuilt after adding the package
 
 ## `@rnmapbox/maps` Is Installed and the Build Fails on Mapbox Maps

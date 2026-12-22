@@ -7,13 +7,13 @@ import process from 'node:process'
 const MAX_LINES = 500
 
 const LINE_ALLOWANCES = {
-  'android/src/main/java/expo/modules/mapboxnavigation/MapboxNavigationView.kt': 2994,
-  'ios/MapboxNavigationView.swift': 2684,
+  'android/src/main/java/expo/modules/mapboxnavigation/MapboxNavigationView.kt': 2832,
+  'ios/MapboxNavigationView.swift': 2659,
 }
 
 const ALLOWED_COMMENT = /^(?:WARNING:|frozen_string_literal:)/
 
-const C_LIKE = new Set(['.swift', '.kt', '.kts', '.gradle'])
+const C_LIKE = new Set(['.swift', '.kt', '.kts', '.gradle', '.cpp', '.h'])
 const HASH_LINE = new Set(['.rb', '.podspec', '.sh', '.pl'])
 
 const root = path.resolve(import.meta.dirname, '..')

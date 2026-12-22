@@ -13,13 +13,12 @@ npm install @atomiqlab/react-native-mapbox-navigation
 Required during prebuild:
 
 - `EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN` (`pk.` public token)
-- `MAPBOX_DOWNLOADS_TOKEN` (`sk.` secret token with `DOWNLOADS:READ`)
+- `MAPBOX_DOWNLOADS_TOKEN` (optional; if set, a valid `sk.` secret token with `DOWNLOADS:READ`)
 
 Example:
 
 ```bash
 EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN=pk.your_public_token
-MAPBOX_DOWNLOADS_TOKEN=sk.your_secret_token
 ```
 
 ## 3. Rebuild Native Code

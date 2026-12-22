@@ -29,9 +29,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.ViewModelStoreOwner
-import androidx.savedstate.SavedStateRegistryOwner
 import com.mapbox.api.directions.v5.models.BannerInstructions
 import com.mapbox.api.directions.v5.models.Bearing
 import com.mapbox.maps.EdgeInsets
@@ -99,24 +96,13 @@ import com.mapbox.navigation.ui.components.maneuver.view.MapboxStepDistance
 import com.mapbox.navigation.ui.components.maneuver.view.MapboxSubManeuver
 import com.mapbox.navigation.ui.components.maneuver.view.MapboxTurnIconManeuver
 import com.mapbox.navigation.ui.components.voice.audioGuidanceButton
-import com.mapbox.navigation.ui.components.voice.view.MapboxAudioGuidanceButton
 import com.mapbox.maps.plugin.animation.camera
 import com.mapbox.maps.plugin.attribution.attribution
 import com.mapbox.maps.plugin.logo.logo
 import com.mapbox.maps.plugin.locationcomponent.location
-import com.mapbox.navigation.ui.maps.camera.NavigationCamera
-import com.mapbox.navigation.ui.maps.camera.data.MapboxNavigationViewportDataSource
-import com.mapbox.navigation.ui.maps.locationPuck
 import com.mapbox.navigation.ui.maps.route.arrow.model.RouteArrowOptions
-import com.mapbox.navigation.ui.maps.route.line.model.MapboxRouteLineApiOptions
-import com.mapbox.navigation.ui.maps.route.line.model.MapboxRouteLineViewDynamicOptionsBuilderBlock
-import com.mapbox.navigation.ui.maps.route.line.model.MapboxRouteLineViewOptions
 import com.mapbox.navigation.ui.maps.route.line.model.RouteLineColorResources
-import kotlinx.coroutines.flow.MutableStateFlow
-import com.mapbox.navigation.ui.maps.navigationCamera
 import com.mapbox.navigation.ui.maps.routeArrow
-import com.mapbox.navigation.ui.maps.routeLine
-import com.mapbox.navigation.ui.maps.puck.LocationPuckOptions
 import com.mapbox.maps.CameraOptions
 import com.mapbox.maps.MapView
 import com.mapbox.maps.plugin.Plugin
@@ -168,12 +154,10 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
   )
 
   companion object {
-    private const val MATCHED_LOCATION_MAX_DRIFT_M = 30.0
     private const val WAYPOINT_LAYER_ID = "mapbox-navigation-waypoint-layer"
     private const val MARKER_GLIDE_MAX_DISTANCE_M = 500f
     private const val MARKER_GLIDE_MIN_MS = 300L
     private const val MARKER_GLIDE_MAX_MS = 3_000L
-    private const val RAW_FIX_MAX_AGE_MS = 5_000L
     private const val ORNAMENT_EDGE_MARGIN_DP = 8.0
     private const val TAG = "MapboxNavigationView"
     private const val EMBEDDED_BUILD = "3.0.0-embedded-v3-r1"
@@ -232,6 +216,8 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
     )
     setBackgroundColor(Color.BLACK)
   }
+
+  override val shouldUseAndroidLayout get() = true
 
   private var enabled = false
   private var ownsNavigationSession = false
@@ -293,6 +279,7 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
   private var routeLineTracksTraversal = false
   private var annotatesIntersectionsAlongRoute = false
   private var showNativeAudioGuidanceButton = true
+  private var showNativeOverviewButton = true
   private var showNativeCameraModeButton = true
   private var showNativeRecenterButton = true
   private var showNativeCompassButton = true
@@ -300,16 +287,16 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
   private var cameraPitch: Double? = null
   private var cameraZoom: Double? = null
   private var colorOverrides: Map<String, Any> = emptyMap()
-  private val routeLineOptionsUpdates =
-    MutableStateFlow<MapboxRouteLineViewDynamicOptionsBuilderBlock>({})
+  private var routeLineRenderer: RouteLineRenderer? = null
   private var routeArrowInstallation: Installation? = null
   private var locationPuckStates: Map<String, Map<String, Any>> = emptyMap()
-  private var appliedLocationPuckStates: Map<String, Map<String, Any>>? = null
 
   private var placeholderView: TextView? = null
   private var immersiveNavBarsHidden = false
   private var attachedMapView: MapView? = null
+  private var sessionLifecycle: SessionLifecycle? = null
   private var ornamentBottomMargin: Double? = null
+  private var overlaySheetHeight = 0.0
   private var appliedStyleUri: String? = null
   private var styleLoadedCancelable: com.mapbox.common.Cancelable? = null
   private var layerOrderGuard: com.mapbox.common.Cancelable? = null
@@ -317,11 +304,10 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
   private var hasGuardedArrowLayers = false
 
   private var maneuverView: MapboxManeuverView? = null
-  private var soundButton: MapboxAudioGuidanceButton? = null
+  private var controls: NavigationControls? = null
   private val componentInstallations = mutableListOf<Installation>()
 
-  private var viewportDataSource: MapboxNavigationViewportDataSource? = null
-  private var navigationCamera: NavigationCamera? = null
+  private var guidanceRenderer: GuidanceRenderer? = null
   private var warnedUnsupportedChrome = false
   private val navigationMarkerViews = linkedMapOf<String, View>()
   private val markerShownAt = mutableMapOf<String, Point>()
@@ -393,6 +379,7 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
 
     override fun onNewLocationMatcherResult(locationMatcherResult: LocationMatcherResult) {
       val matched = locationMatcherResult.enhancedLocation
+      guidanceRenderer?.addFix(matched)
       val location = reportedLocation(matched, lastRawLocation)
       lastJourneyLocation = location
       lastKnownLatitude = location.latitude
@@ -421,22 +408,6 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
       )
       emitJourneySnapshot()
     }
-  }
-
-  private fun reportedLocation(
-    matched: com.mapbox.common.location.Location,
-    raw: com.mapbox.common.location.Location?
-  ): com.mapbox.common.location.Location {
-    if (raw == null) return matched
-    if (kotlin.math.abs(raw.timestamp - matched.timestamp) > RAW_FIX_MAX_AGE_MS) return matched
-    val accuracy = raw.horizontalAccuracy ?: return matched
-    if (accuracy < 0) return matched
-    val distance = FloatArray(1)
-    android.location.Location.distanceBetween(
-      matched.latitude, matched.longitude, raw.latitude, raw.longitude, distance
-    )
-    val allowed = maxOf(MATCHED_LOCATION_MAX_DRIFT_M, accuracy * 2)
-    return if (distance[0].toDouble() > allowed) raw else matched
   }
 
   private fun speedLimit(info: SpeedLimitInfo?): Map<String, Any>? {
@@ -505,7 +476,8 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
           "fractionTraveled" to progress.fractionTraveled.toDouble(),
           "legIndex" to (progress.currentLegProgress?.legIndex ?: 0),
           "legDistanceRemaining" to progress.currentLegProgress?.distanceRemaining?.toDouble(),
-          "legDurationRemaining" to progress.currentLegProgress?.durationRemaining
+          "legDurationRemaining" to progress.currentLegProgress?.durationRemaining,
+          "upcomingTrafficControl" to guidanceRenderer?.upcomingTrafficControl
         )
       )
     }
@@ -587,20 +559,13 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
       if (routeUpdateResult.reason != RoutesExtra.ROUTES_UPDATE_REASON_REFRESH) {
         emitRouteChangeFrom(route)
       }
+      guidanceRenderer?.setRoute(route)
       if (routeUpdateResult.reason == RoutesExtra.ROUTES_UPDATE_REASON_REROUTE) {
         runCatching { (route.directionsRoute.legs()?.size ?: 0) - 1 }.getOrNull()?.let { remaining ->
           routedIntermediates = routedIntermediates.takeLast(remaining.coerceAtLeast(0))
         }
         lastWaypointArrivalLeg = null
         emitOffRoute(false, rerouteFailed = false)
-      }
-      viewportDataSource?.let { dataSource ->
-        runCatching {
-          dataSource.onRouteChanged(route)
-          dataSource.evaluate()
-        }.onFailure { throwable ->
-          Log.w(TAG, "Failed to hand the new route to the camera viewport", throwable)
-        }
       }
     }
   }
@@ -644,7 +609,7 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
     }
     keepScreenOn = true
     setNavigationBarsHidden(true)
-    scheduleLayoutNudges()
+    requestLayout()
     applyCameraPadding()
     if (isCameraFollowing) resumeCameraFollowingInternal("reattach")
     dispatchCameraFollowingStateChange(
@@ -753,6 +718,12 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
     }.onFailure { throwable -> Log.w(TAG, "Failed to move the map ornaments", throwable) }
   }
 
+  fun setOverlaySheetHeight(height: Double?) {
+    overlaySheetHeight = height?.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+    guidanceRenderer?.overlaySheetHeight = overlaySheetHeight
+    controls?.setSheetHeight(overlaySheetHeight)
+  }
+
   fun setCameraPadding(padding: Map<String, Any>?) {
     cameraPadding = padding
     applyCameraPadding()
@@ -848,7 +819,7 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
     val nextStates = LocationPuckFactory.parseStates(puck)
     if (nextStates == locationPuckStates) return
     locationPuckStates = nextStates
-    applyLocationPuck()
+    guidanceRenderer?.showVehicle(nextStates)
   }
 
   fun setColors(colors: Map<String, Any>?) {
@@ -857,10 +828,7 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
     val previous = colorOverrides
     colorOverrides = next
 
-    val colorResources = buildRouteLineColorResources()
-    routeLineOptionsUpdates.value = {
-      colorResources?.let { routeLineColorResources(it) }
-    }
+    routeLineRenderer?.setColors(buildRouteLineColorResources())
 
     if (ARROW_COLOR_KEYS.any { previous[it] != next[it] }) {
       reinstallRouteArrow()
@@ -919,12 +887,12 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
   }
   fun setCameraPitch(pitch: Double) {
     cameraPitch = pitch.takeIf { it.isFinite() }?.coerceIn(0.0, 85.0)
-    applyCameraPitchZoom("pitch")
+    applyCameraPitchZoom()
   }
 
   fun setCameraZoom(zoom: Double) {
     cameraZoom = zoom.takeIf { it.isFinite() }?.coerceIn(1.0, 22.0)
-    applyCameraPitchZoom("zoom")
+    applyCameraPitchZoom()
   }
 
   fun setMapStyleUri(styleUri: String) {
@@ -1046,7 +1014,8 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
       id == TOP_LEVEL_ROUTE_LINE_LAYER_ID ||
       id.startsWith("mapbox-navigation-arrow") ||
       id == WAYPOINT_LAYER_ID ||
-      id.startsWith("rnmbn-line-")
+      id.startsWith("rnmbn-line-") ||
+      id == TrafficControlLayer.ID
 
   private var waypointAdvance = "automatic"
 
@@ -1122,6 +1091,7 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
 
   fun setAnnotatesIntersectionsAlongRoute(enabled: Boolean) {
     annotatesIntersectionsAlongRoute = enabled
+    guidanceRenderer?.showsTrafficControls = enabled
   }
 
   fun setAndroidActionButtons(androidActionButtons: Map<String, Any>?) {
@@ -1132,6 +1102,7 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
 
   fun setNativeFloatingButtons(options: Map<String, Any>?) {
     showNativeAudioGuidanceButton = options?.get("showAudioGuidanceButton") as? Boolean ?: true
+    showNativeOverviewButton = options?.get("showOverviewButton") as? Boolean ?: true
     showNativeCameraModeButton = options?.get("showCameraModeButton") as? Boolean ?: true
     showNativeRecenterButton = options?.get("showRecenterButton") as? Boolean ?: true
     showNativeCompassButton = options?.get("showCompassButton") as? Boolean ?: true
@@ -1204,10 +1175,6 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
     MapboxNavigationEventBridge.emit("onError", payload)
   }
 
-  private fun dispatchBottomSheetActionPress(payload: Map<String, Any?> = emptyMap()) {
-    onBottomSheetActionPress(sanitizeEventPayload(payload))
-    MapboxNavigationEventBridge.emit("onBottomSheetActionPress", payload)
-  }
   private fun shouldEmitThrottled(lastAtMs: Long): Boolean {
     if (eventThrottleMs <= 0L) return true
     return android.os.SystemClock.elapsedRealtime() - lastAtMs >= eventThrottleMs
@@ -1283,40 +1250,9 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
     return token
   }
 
-  private fun nudgeChildLayout(reason: String) {
-    val w = width
-    val h = height
-    if (w <= 0 || h <= 0) {
-      Log.w(TAG, "layout nudge skipped ($EMBEDDED_BUILD): $reason root=${w}x${h}")
-      return
-    }
-    val wSpec = MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY)
-    val hSpec = MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
-    nativeLayer.measure(wSpec, hSpec)
-    nativeLayer.layout(0, 0, w, h)
-    attachedMapView?.let { mapView ->
-      mapView.measure(wSpec, hSpec)
-      mapView.layout(0, 0, w, h)
-      mapView.invalidate()
-    }
-    Log.i(
-      TAG,
-      "layout nudged ($EMBEDDED_BUILD): $reason root=${w}x${h} map=" +
-        "${attachedMapView?.width ?: 0}x${attachedMapView?.height ?: 0}"
-    )
-  }
-
-  private fun scheduleLayoutNudges() {
-    mainHandler.post { nudgeChildLayout("post") }
-    mainHandler.postDelayed({ nudgeChildLayout("post+200ms") }, 200)
-    mainHandler.postDelayed({ nudgeChildLayout("post+800ms") }, 800)
-  }
-
   override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
     super.onSizeChanged(w, h, oldw, oldh)
-    if (attachedMapView != null && w > 0 && h > 0) {
-      nudgeChildLayout("onSizeChanged")
-    }
+    requestLayout()
   }
 
   @OptIn(ExperimentalPreviewMapboxNavigationAPI::class)
@@ -1371,7 +1307,8 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
       ViewGroup.LayoutParams.MATCH_PARENT
     )
     // WARNING: must precede addView, or the MapView binds to the screen fragment's lifecycle and is destroyed when a screen covers it.
-    attachViewTreeOwnersIfPossible(this, activity)
+    val lifecycle = keepSessionLifecycle(activity)
+    lifecycle.own(nativeLayer)
     nativeLayer.addView(mapView)
     attachedMapView = mapView
     appliedStyleUri = resolveStyleUri()
@@ -1381,40 +1318,38 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
         renderedNavigationLineIds.clear()
         renderNavigationLinesIfPossible()
         armLayerOrderGuard()
+        routeLineRenderer?.redraw()
+        guidanceRenderer?.styleDidLoad()
       }
     }.getOrNull()
 
-    val sound = MapboxAudioGuidanceButton(activity).also { soundButton = it }
-    addSoundButton(sound)
+    val controls = NavigationControls(
+      nativeLayer,
+      activity,
+      onOverview = { moveCameraToOverviewInternal("button") },
+      onRecenter = { resumeCameraFollowingInternal("button") }
+    ).also { this.controls = it }
+    controls.setSheetHeight(overlaySheetHeight)
+    controls.setFollowing(isCameraFollowing)
 
-    val dataSource = MapboxNavigationViewportDataSource(mapView.mapboxMap)
-    val camera = NavigationCamera(mapView.mapboxMap, mapView.camera, dataSource)
-    viewportDataSource = dataSource
-    navigationCamera = camera
+    guidanceRenderer = GuidanceRenderer(mapView).also { renderer ->
+      nav.getNavigationRoutes().firstOrNull()?.let(renderer::setRoute)
+      renderer.start()
+      renderer.showVehicle(locationPuckStates)
+      renderer.overlaySheetHeight = overlaySheetHeight
+      renderer.showsTrafficControls = annotatesIntersectionsAlongRoute
+    }
     applyCameraPadding()
     applyOrnamentMargins()
 
-    nav.installComponents(activity) {
-      componentInstallations += routeLine(mapView) {
-        apiOptions = MapboxRouteLineApiOptions.Builder()
-          .vanishingRouteLineEnabled(routeLineTracksTraversal)
-          .build()
-        buildRouteLineColorResources()?.let { colorResources ->
-          viewOptions = MapboxRouteLineViewOptions.Builder(activity)
-            .routeLineColorResources(colorResources)
-            .build()
-        }
-        viewOptionsUpdates = routeLineOptionsUpdates
-      }
+    routeLineRenderer = RouteLineRenderer(
+      nav, mapView, routeLineTracksTraversal, buildRouteLineColorResources()
+    ).also { it.start() }
+    nav.installComponents(lifecycle) {
       routeArrowInstallation = routeArrow(mapView) {
         buildRouteArrowOptions(activity)?.let { options = it }
       }
-      componentInstallations += navigationCamera(mapView) {
-        this.viewportDataSource = dataSource
-        this.navigationCamera = camera
-      }
-      componentInstallations += locationPuck(mapView)
-      componentInstallations += audioGuidanceButton(sound)
+      componentInstallations += audioGuidanceButton(controls.sound)
     }
     installManeuverComponentIfNeeded()
     applyChromeColors()
@@ -1429,7 +1364,8 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
         android.view.MotionEvent.ACTION_MOVE -> {
           val dx = kotlin.math.abs(event.x - touchStartX)
           val dy = kotlin.math.abs(event.y - touchStartY)
-          if (dx + dy > touchSlopPx) {
+          if (dx + dy > touchSlopPx || event.pointerCount > 1) {
+            guidanceRenderer?.releaseCamera()
             setCameraFollowingState(false, "gesture")
           }
         }
@@ -1438,14 +1374,12 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
     }
 
     Log.i(TAG, "v3 navigation UI attached ($EMBEDDED_BUILD): nativeChildren=${nativeLayer.childCount}")
-    scheduleLayoutNudges()
     hideMapOrnaments(mapView)
     hidePlaceholder()
     applyUiVisibility()
-    applyLocationPuck()
     renderNavigationMarkersIfPossible()
     renderNavigationLinesIfPossible()
-    applyCameraPitchZoom("ui-attached")
+    applyCameraPitchZoom()
     keepScreenOn = true
   }
 
@@ -1464,13 +1398,15 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
   private fun installManeuverComponentIfNeeded() {
     if (!showsManeuverView || maneuverView != null) return
     val nav = mapboxNavigation ?: return
-    if (attachedMapView == null) return
+    val lifecycle = sessionLifecycle ?: return
     val activity = expoAppContext.currentActivity as? AppCompatActivity ?: return
     val maneuver = MapboxManeuverView(activity)
     maneuverView = maneuver
     addManeuverView(maneuver)
+    guidanceRenderer?.topBanner = maneuver
+    controls?.setBanner(maneuver)
     runCatching {
-      nav.installComponents(activity) {
+      nav.installComponents(lifecycle) {
         maneuverInstallation = maneuver(maneuver) {
           distanceFormatterOptions = DistanceFormatterOptions.Builder(activity)
             .unitType(resolveUnitType())
@@ -1479,12 +1415,12 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
       }
     }.onFailure { Log.w(TAG, "Could not install the maneuver banner", it) }
     applyChromeColors()
-    scheduleLayoutNudges()
   }
 
   private fun uninstallManeuverComponent() {
     maneuverInstallation?.let { runCatching { it.uninstall() } }
     maneuverInstallation = null
+    controls?.setBanner(null)
     maneuverView?.let { runCatching { nativeLayer.removeView(it) } }
     maneuverView = null
   }
@@ -1507,22 +1443,6 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
     maneuver.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
       tintManeuverDescendants(maneuver)
     }
-  }
-
-  private fun addSoundButton(sound: MapboxAudioGuidanceButton) {
-    val density = context.resources.displayMetrics.density
-    fun dp(value: Int): Int = (value * density).toInt()
-
-    nativeLayer.addView(
-      sound,
-      FrameLayout.LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      ).apply {
-        gravity = android.view.Gravity.BOTTOM or android.view.Gravity.END
-        setMargins(0, 0, dp(12), dp(24))
-      }
-    )
   }
 
   private fun color(key: String): Int? =
@@ -1549,11 +1469,12 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
     val nav = mapboxNavigation ?: return
     val activity = expoAppContext.currentActivity as? AppCompatActivity ?: return
     val mapView = attachedMapView ?: return
+    val lifecycle = sessionLifecycle ?: return
 
     runCatching {
       routeArrowInstallation?.uninstall()
       routeArrowInstallation = null
-      nav.installComponents(activity) {
+      nav.installComponents(lifecycle) {
         routeArrowInstallation = routeArrow(mapView) {
           buildRouteArrowOptions(activity)?.let { options = it }
         }
@@ -1589,17 +1510,7 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
       tintManeuverDescendants(maneuver)
     }
 
-    soundButton?.let { button ->
-      color("floatingButtonBackground")?.let { background ->
-        val tint = ColorStateList.valueOf(background)
-        button.backgroundTintList = tint
-        button.containerView.backgroundTintList = tint
-      }
-      color("floatingButtonIcon")?.let { icon ->
-        button.iconImage.imageTintList = ColorStateList.valueOf(icon)
-        button.textView.setTextColor(icon)
-      }
-    }
+    controls?.setColors(color("floatingButtonBackground"), color("floatingButtonIcon"))
   }
 
   private fun setBackgroundById(root: View, resourceName: String, color: Int) {
@@ -1639,9 +1550,7 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
     }
   }
 
-  private fun buildRouteLineColorResources(): RouteLineColorResources? {
-    if (colorOverrides.isEmpty()) return null
-
+  private fun buildRouteLineColorResources(): RouteLineColorResources {
     val builder = RouteLineColorResources.Builder()
 
     color("routeLine")?.let { value ->
@@ -1911,6 +1820,9 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
 
 
 
+  private fun keepSessionLifecycle(activity: AppCompatActivity): SessionLifecycle =
+    sessionLifecycle ?: SessionLifecycle(activity).also { sessionLifecycle = it }
+
   private fun ensureNavigation() {
     if (mapboxNavigation != null) return
 
@@ -1920,7 +1832,7 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
         MapboxNavigationApp.setup(buildNavigationOptions())
         appliedDistanceUnit = distanceUnit
       }
-      activity?.let { MapboxNavigationApp.attach(it) }
+      activity?.let { MapboxNavigationApp.attach(keepSessionLifecycle(it)) }
     }.onFailure { throwable ->
       Log.w(TAG, "MapboxNavigationApp setup failed", throwable)
     }
@@ -2339,8 +2251,9 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
     pendingIntermediates = emptyList()
     rerouteRetryAttempt = 0
     isTargetRerouteFailing = false
-    appliedLocationPuckStates = null
 
+    routeLineRenderer?.stop()
+    routeLineRenderer = null
     componentInstallations.forEach { installation ->
       runCatching { installation.uninstall() }
     }
@@ -2356,23 +2269,23 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
     cancelLayerOrderGuard()
     stopPredictiveCache(attachedMapView)
 
+    guidanceRenderer?.stop()
+    guidanceRenderer = null
     attachedMapView?.let { mapView ->
       clearNavigationMarkers(mapView)
+      // WARNING: the closing screen marks its views as in transition, and Android keeps the parent of a view removed in that state.
+      nativeLayer.endViewTransition(mapView)
       runCatching { nativeLayer.removeView(mapView) }
-      runCatching { mapView.onStop() }
       runCatching { mapView.onDestroy() }
         .onFailure { Log.w(TAG, "MapView.onDestroy failed", it) }
     }
     attachedMapView = null
     renderedNavigationLineIds.clear()
-    viewportDataSource = null
-    navigationCamera = null
 
-    listOfNotNull(maneuverView, soundButton).forEach { child ->
-      runCatching { nativeLayer.removeView(child) }
-    }
+    controls?.remove()
+    maneuverView?.let { runCatching { nativeLayer.removeView(it) } }
     maneuverView = null
-    soundButton = null
+    controls = null
     appliedStyleUri = null
     setNavigationBarsHidden(false)
 
@@ -2394,6 +2307,8 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
     }
     mapboxNavigation = null
     rerouteController = null
+    sessionLifecycle?.end()
+    sessionLifecycle = null
 
     hidePlaceholder()
     hasRequestedRoute = false
@@ -2924,6 +2839,7 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
   private fun setCameraFollowingState(next: Boolean, reason: String) {
     if (isCameraFollowing == next && reason != "guidance-started") return
     isCameraFollowing = next
+    controls?.setFollowing(next)
     dispatchCameraFollowingStateChange(
       mapOf(
         "isCameraFollowing" to next,
@@ -2933,55 +2849,20 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
     )
   }
 
-  private fun applyCameraPitchZoom(reason: String) {
-    if (cameraPitch == null && cameraZoom == null) return
-    val dataSource = viewportDataSource ?: return
-
-    runCatching {
-      if (cameraMode.trim().lowercase() == "overview") {
-        cameraPitch?.let { dataSource.overviewPitchPropertyOverride(it) }
-        cameraZoom?.let { dataSource.overviewZoomPropertyOverride(it) }
-      } else {
-        cameraPitch?.let { dataSource.followingPitchPropertyOverride(it) }
-        cameraZoom?.let { dataSource.followingZoomPropertyOverride(it) }
-      }
-      dataSource.evaluate()
-    }.onFailure { throwable ->
-      Log.w(TAG, "Failed to apply camera pitch/zoom ($reason)", throwable)
-    }
-  }
-
-  private fun applyLocationPuck() {
-    val mapView = attachedMapView ?: return
-    if (appliedLocationPuckStates == locationPuckStates) return
-    val requested = locationPuckStates
-
-    if (requested.isEmpty()) {
-      if (appliedLocationPuckStates != null) {
-        runCatching {
-          mapView.location.locationPuck = LocationPuckOptions.Builder(context).build().activeNavigationPuck
-          appliedLocationPuckStates = null
-        }.onFailure { throwable ->
-          Log.w(TAG, "Failed to restore the default location puck", throwable)
-        }
-      }
-      return
-    }
-
-    LocationPuckFactory.buildOptions(context, requested) { options ->
-      if (locationPuckStates !== requested || attachedMapView !== mapView) return@buildOptions
-      runCatching {
-        mapView.location.locationPuck = options.activeNavigationPuck
-        appliedLocationPuckStates = requested
-      }.onFailure { throwable ->
-        Log.w(TAG, "Failed to apply custom location puck", throwable)
-      }
-    }
+  private fun applyCameraPitchZoom() {
+    val renderer = guidanceRenderer ?: return
+    renderer.pitch = cameraPitch
+    renderer.zoom = cameraZoom
+    renderer.overviewZoom = cameraZoom.takeIf { cameraMode == "overview" }
   }
 
   private fun applyUiVisibility() {
     maneuverView?.visibility = if (showsManeuverView) View.VISIBLE else View.GONE
-    soundButton?.visibility = if (showsActionButtons) View.VISIBLE else View.GONE
+    controls?.setVisible(
+      showsOverview = showsActionButtons && showNativeOverviewButton && showNativeCameraModeButton,
+      showsSound = showsActionButtons && showNativeAudioGuidanceButton,
+      showsRecenter = showsActionButtons && showNativeRecenterButton
+    )
 
     if (warnedUnsupportedChrome) return
     val unsupported = buildList {
@@ -2989,11 +2870,7 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
       if (!showsReportFeedback) add("showsReportFeedback")
       if (showsTripProgress) add("showsTripProgress (use the bottomSheet overlay instead)")
       if (showsSpeedLimits) add("showsSpeedLimits")
-      if (annotatesIntersectionsAlongRoute) add("annotatesIntersectionsAlongRoute")
       if (!usesNightStyleWhileInTunnel) add("usesNightStyleWhileInTunnel")
-      if (!showNativeAudioGuidanceButton) add("nativeFloatingButtons.showAudioGuidanceButton")
-      if (showNativeCameraModeButton) add("nativeFloatingButtons.showCameraModeButton")
-      if (showNativeRecenterButton) add("nativeFloatingButtons.showRecenterButton")
       if (showNativeCompassButton) add("nativeFloatingButtons.showCompassButton")
     }
     if (unsupported.isNotEmpty()) {
@@ -3015,76 +2892,29 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
   }
 
   private fun applyCameraPadding() {
-    val dataSource = viewportDataSource ?: return
-    val padding = cameraPadding ?: return
     val density = context.resources.displayMetrics.density.toDouble()
-    fun side(key: String) = ((padding[key] as? Number)?.toDouble() ?: 0.0).coerceAtLeast(0.0) * density
-    val insets = EdgeInsets(side("top"), side("left"), side("bottom"), side("right"))
-    runCatching {
-      dataSource.followingPadding = insets
-      dataSource.overviewPadding = insets
-      dataSource.evaluate()
-    }.onFailure { throwable -> Log.w(TAG, "Failed to apply camera padding", throwable) }
+    fun side(key: String) = ((cameraPadding?.get(key) as? Number)?.toDouble() ?: 0.0).coerceAtLeast(0.0) * density
+    guidanceRenderer?.padding = EdgeInsets(side("top"), side("left"), side("bottom"), side("right"))
   }
 
   private fun applyCameraMode(reason: String) {
-    if (cameraMode.trim().lowercase() == "overview") {
+    applyCameraPitchZoom()
+    if (cameraMode == "overview") {
       moveCameraToOverviewInternal(reason)
     } else {
       resumeCameraFollowingInternal(reason)
     }
-    applyCameraPitchZoom(reason)
   }
 
   private fun moveCameraToOverviewInternal(reason: String) {
-    val camera = navigationCamera
-    if (camera == null) {
-      setCameraFollowingState(false, reason)
-      return
-    }
-    runCatching { camera.requestNavigationCameraToOverview() }
-      .onSuccess { setCameraFollowingState(false, reason) }
-      .onFailure { throwable ->
-        Log.w(TAG, "Failed to request overview camera ($reason)", throwable)
-      }
+    guidanceRenderer?.takeCamera(GuidanceRenderer.CameraMode.OVERVIEW)
+    setCameraFollowingState(false, reason)
   }
 
   private fun resumeCameraFollowingInternal(reason: String) {
-    val camera = navigationCamera ?: return
-    runCatching { camera.requestNavigationCameraToFollowing() }
-      .onSuccess { setCameraFollowingState(true, reason) }
-      .onFailure { throwable ->
-        Log.w(TAG, "Failed to resume following camera ($reason)", throwable)
-      }
-  }
-
-  private fun attachViewTreeOwnersIfPossible(view: View, activity: android.app.Activity?) {
-    if (activity == null) return
-
-    val lifecycleOwner = activity as? LifecycleOwner
-    val viewModelStoreOwner = activity as? ViewModelStoreOwner
-    val savedStateRegistryOwner = activity as? SavedStateRegistryOwner
-
-    runCatching {
-      val cls = Class.forName("androidx.lifecycle.ViewTreeLifecycleOwner")
-      val set = cls.getMethod("set", View::class.java, LifecycleOwner::class.java)
-      if (lifecycleOwner != null) set.invoke(null, view, lifecycleOwner)
-      Log.i(TAG, "Attached ViewTreeLifecycleOwner ($EMBEDDED_BUILD)")
-    }
-
-    runCatching {
-      val cls = Class.forName("androidx.lifecycle.ViewTreeViewModelStoreOwner")
-      val set = cls.getMethod("set", View::class.java, ViewModelStoreOwner::class.java)
-      if (viewModelStoreOwner != null) set.invoke(null, view, viewModelStoreOwner)
-      Log.i(TAG, "Attached ViewTreeViewModelStoreOwner ($EMBEDDED_BUILD)")
-    }
-
-    runCatching {
-      val cls = Class.forName("androidx.savedstate.ViewTreeSavedStateRegistryOwner")
-      val set = cls.getMethod("set", View::class.java, SavedStateRegistryOwner::class.java)
-      if (savedStateRegistryOwner != null) set.invoke(null, view, savedStateRegistryOwner)
-      Log.i(TAG, "Attached ViewTreeSavedStateRegistryOwner ($EMBEDDED_BUILD)")
-    }
+    val renderer = guidanceRenderer ?: return
+    renderer.takeCamera(GuidanceRenderer.CameraMode.FOLLOWING)
+    setCameraFollowingState(true, reason)
   }
 
   private fun showPlaceholder(message: String) {
@@ -3115,10 +2945,6 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
 
   private fun dpToPx(dp: Float): Int {
     return (dp * context.resources.displayMetrics.density).toInt()
-  }
-
-  private fun shouldHideNativeBottomPanel(): Boolean {
-    return !showsTripProgress
   }
 
   private fun emitJourneySnapshot() {

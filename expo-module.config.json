@@ -1,7 +1,8 @@
 {
   "platforms": ["ios", "android"],
   "ios": {
-    "modules": ["MapboxNavigationModule"]
+    "modules": ["MapboxNavigationModule"],
+    "podspecPath": "ExpoMapboxNavigationNative.podspec"
   },
   "android": {
     "modules": ["expo.modules.mapboxnavigation.MapboxNavigationModule"]

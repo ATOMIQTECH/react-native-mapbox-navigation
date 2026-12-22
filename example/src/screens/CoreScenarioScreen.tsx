@@ -67,6 +67,7 @@ export default function CoreScenarioScreen() {
         showsSpeedLimits={false}
         showsWayNameLabel={false}
         routeAlternatives
+        annotatesIntersectionsAlongRoute
         onLocationChange={(payload) => {
           setLastLocation(payload)
         }}
@@ -124,6 +125,14 @@ export default function CoreScenarioScreen() {
                   lastProgress.durationRemaining
                 )}s`
               : 'Waiting...'}
+          </Text>
+          <Text style={styles.panelText} testID='core-traffic-control'>
+            Next control:{' '}
+            {lastProgress?.upcomingTrafficControl
+              ? `${lastProgress.upcomingTrafficControl.type} in ${Math.round(
+                  lastProgress.upcomingTrafficControl.distance
+                )}m`
+              : 'none'}
           </Text>
           <Text style={styles.panelText} testID='core-location'>
             Last lat/lng:{' '}

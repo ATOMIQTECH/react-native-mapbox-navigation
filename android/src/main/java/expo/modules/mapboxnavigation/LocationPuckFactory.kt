@@ -197,7 +197,7 @@ internal object LocationPuckFactory {
 
     return LocationPuck2D(
       topImage = circleImage(size, body, halo, density * scale),
-      bearingImage = arrowImage((size * 1.6f).toInt().coerceAtLeast(8), arrow),
+      bearingImage = arrowImage((size * 1.9f).toInt().coerceAtLeast(8), arrow),
       shadowImage = circleImage(
         (size * 1.35f).toInt().coerceAtLeast(8),
         Color.argb(40, Color.red(body), Color.green(body), Color.blue(body)),
@@ -272,10 +272,9 @@ internal object LocationPuckFactory {
 
     val width = size.toFloat()
     val path = Path().apply {
-      moveTo(width / 2f, width * 0.08f)
-      lineTo(width * 0.82f, width * 0.72f)
-      lineTo(width / 2f, width * 0.56f)
-      lineTo(width * 0.18f, width * 0.72f)
+      moveTo(width / 2f, width * 0.04f)
+      lineTo(width * 0.66f, width * 0.27f)
+      lineTo(width * 0.34f, width * 0.27f)
       close()
     }
     canvas.drawPath(path, paint)

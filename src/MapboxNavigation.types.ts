@@ -258,17 +258,17 @@ export type AndroidActionButtonsOptions = {
 
 /** Built-in native floating/map controls visibility. */
 export type NativeFloatingButtonsOptions = {
-  /** iOS: overview button. */
+  /** iOS + Android: overview button. */
   showOverviewButton?: boolean
   /** iOS + Android: mute/audio-guidance button. */
   showAudioGuidanceButton?: boolean
   /** iOS: feedback/report button. */
   showFeedbackButton?: boolean
-  /** Android: camera-mode button. */
+  /** Android: also controls the overview button. */
   showCameraModeButton?: boolean
   /** Android: recenter button. */
   showRecenterButton?: boolean
-  /** Android: compass button. */
+  /** Has no effect: the SDK ships no compass button. */
   showCompassButton?: boolean
 }
 
@@ -324,6 +324,21 @@ export type RouteProgress = {
   legDistanceRemaining?: number
   /** Seconds left to the end of the current leg. */
   legDurationRemaining?: number
+  /**
+   * The next traffic light, sign or railway crossing ahead on the route. Undefined when none is
+   * left or the driver is off route. Mapbox knows where a light is, not which colour it shows.
+   */
+  upcomingTrafficControl?: UpcomingTrafficControl
+}
+
+export type TrafficControlType = 'trafficSignal' | 'stopSign' | 'yieldSign' | 'railwayCrossing'
+
+export type UpcomingTrafficControl = {
+  type: TrafficControlType
+  /** Metres from the last known position, along the route. */
+  distance: number
+  latitude: number
+  longitude: number
 }
 
 /** Route geometry payload emitted when a new route is selected/used. */
@@ -961,17 +976,13 @@ export interface MapboxNavigationViewProps {
   mute?: boolean
   voiceVolume?: number
   /**
-   * Camera pitch in degrees (`0`–`85`).
-   *
-   * On Android the Drop-In navigation camera recomputes the viewport while
-   * following the user, so this reliably applies only while the camera is idle
-   * or in overview.
+   * Camera pitch in degrees (`0`–`85`) while following. Overview is always flat.
+   * Leave it out to let the camera tilt for speed and upcoming turns.
    */
   cameraPitch?: number
   /**
-   * Camera zoom level (`1`–`22`).
-   *
-   * Same Android caveat as {@link MapboxNavigationViewProps.cameraPitch}.
+   * Camera zoom level (`1`–`22`) while following, and in overview when
+   * `cameraMode` is `'overview'`. Leave it out to let the camera frame the next turn.
    */
   cameraZoom?: number
   cameraMode?: 'following' | 'overview'
@@ -1032,9 +1043,9 @@ export interface MapboxNavigationViewProps {
   ornamentBottomMargin?: number
   /** Switch to the night style inside tunnels. iOS only. */
   usesNightStyleWhileInTunnel?: boolean
-  /** Fade the traversed portion of the route line. iOS only. */
+  /** Fade the traversed portion of the route line. */
   routeLineTracksTraversal?: boolean
-  /** Annotate upcoming intersections along the route. iOS only. */
+  /** Show the traffic lights, stop and yield signs and railway crossings ahead on the route. */
   annotatesIntersectionsAlongRoute?: boolean
   /**
    * @deprecated Not supported on either platform — see

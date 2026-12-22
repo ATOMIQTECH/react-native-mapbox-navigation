@@ -29,8 +29,9 @@ The config plugin validates tokens during prebuild.
 
 - `EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN`
   A Mapbox public token starting with `pk.`
-- `MAPBOX_DOWNLOADS_TOKEN`
-  A Mapbox secret token starting with `sk.` and including `DOWNLOADS:READ`
+- `MAPBOX_DOWNLOADS_TOKEN` (optional)
+  Mapbox no longer needs a secret token to download its SDKs. If you set one, it
+  must be valid, start with `sk.` and include `DOWNLOADS:READ`
 
 The plugin also accepts these fallbacks:
 
@@ -44,7 +45,6 @@ Example `.env`:
 
 ```bash
 EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN=pk.your_public_token
-MAPBOX_DOWNLOADS_TOKEN=sk.your_secret_token
 ```
 
 ## Expo Config Plugin
@@ -669,12 +669,12 @@ Use `nativeFloatingButtons` to control built-in native map buttons without remov
 
 Supported keys:
 
-- `showOverviewButton` (iOS)
+- `showOverviewButton` (iOS + Android)
 - `showAudioGuidanceButton` (iOS + Android)
 - `showFeedbackButton` (iOS)
-- `showCameraModeButton` (Android)
+- `showCameraModeButton` (Android, same button as `showOverviewButton`)
 - `showRecenterButton` (Android)
-- `showCompassButton` (Android action button)
+- `showCompassButton` (no effect; the SDK ships no compass button)
 
 ## End-of-Route Feedback
 
@@ -863,7 +863,7 @@ What the package wraps today, and what it deliberately does not.
 | Location puck (2D / 3D / tinted / hidden / per-state) | `locationPuck` |
 | Display-only map markers | `navigationMarkers` |
 | Native UI visibility | `showsTripProgress`, `showsManeuverView`, `showsSpeedLimits`, `showsWayNameLabel`, `nativeFloatingButtons` |
-| Route line traversal (both), tunnel styling / intersection annotations / continuous alternatives (iOS) | `routeLineTracksTraversal`, `usesNightStyleWhileInTunnel`, `annotatesIntersectionsAlongRoute`, `showsContinuousAlternatives` |
+| Route line traversal, traffic lights and signs along the route (both), tunnel styling / continuous alternatives (iOS) | `routeLineTracksTraversal`, `usesNightStyleWhileInTunnel`, `annotatesIntersectionsAlongRoute`, `showsContinuousAlternatives` |
 | Arrival, multi-stop waypoints, off-route | `onArrive`, `onWaypointArrive`, `onOffRoute` |
 | Programmatic leg advance on multi-stop routes | `advanceToNextWaypoint()`, `RouteProgress.legIndex` |
 | Map day/night tiles forced to match the app theme | `uiTheme` (drives `StyleManager` on iOS) |
@@ -899,8 +899,8 @@ These are important review findings from the current codebase and the docs below
 
 - The package targets the Mapbox Navigation **v3** SDKs at `3.35.2` (iOS and Android, pinned exactly) and Maps SDK `11.35.2`. It needs Expo SDK 56 or newer, and iOS builds need Xcode 26.5 or newer. See [CHANGELOG.md](./CHANGELOG.md) for the `3.0.0` breaking changes.
 - `androidActionButtons` is ignored on both platforms and is marked `@deprecated` — use `nativeFloatingButtons`, or render your own with `floatingButtons`.
-- Navigation SDK v3 removed Android's Drop-In UI, so the Android chrome is assembled from discrete widgets. Consequences: `showsTripProgress` and `showsSpeedLimits` have no Android effect (use the themeable `bottomSheet` overlay for trip progress), and neither do `showsReportFeedback`, `showsWayNameLabel`, `usesNightStyleWhileInTunnel` or `annotatesIntersectionsAlongRoute`. Each is logged once at runtime rather than silently ignored. `showsContinuousAlternatives` is honoured: off, the navigator stops looking for alternatives at runtime, without a new route request. (`showsEndOfRouteFeedback` controls the package's React modal on both platforms; Mapbox's native rating card is never shown.)
-- `nativeFloatingButtons` controls only the voice toggle on Android; v3 ships no widget for the camera, recenter or compass buttons there.
+- Navigation SDK v3 removed Android's Drop-In UI, so the Android chrome is assembled from discrete widgets. Consequences: `showsTripProgress` and `showsSpeedLimits` have no Android effect (use the themeable `bottomSheet` overlay for trip progress), and neither do `showsReportFeedback`, `showsWayNameLabel` or `usesNightStyleWhileInTunnel`. Each is logged once at runtime rather than silently ignored. `showsContinuousAlternatives` is honoured: off, the navigator stops looking for alternatives at runtime, without a new route request. (`showsEndOfRouteFeedback` controls the package's React modal on both platforms; Mapbox's native rating card is never shown.)
+- `nativeFloatingButtons` controls the overview, voice and recenter buttons on Android. There is no feedback or compass button there.
 - `onDestinationPreview` no longer fires on either platform — it mirrored a Drop-In preview phase that v3 removed. `onDestinationChanged` is unaffected.
 - `locationPuck` accepts per-state pointers on both platforms, but only the `activeNavigation` / `default` entry has a visible effect on Android; v3's puck component takes a single puck.
 - `locationPuck.translation` is Android-only; the iOS puck API has no model-translation equivalent.

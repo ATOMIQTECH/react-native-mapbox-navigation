@@ -301,6 +301,9 @@ class MapboxNavigationModule : Module() {
         view.setCameraPadding(value)
       }
 
+      Prop("overlaySheetHeight") { view: MapboxNavigationView, value: Double? ->
+        view.setOverlaySheetHeight(value)
+      }
       Prop("ornamentBottomMargin") { view: MapboxNavigationView, value: Double? ->
         view.setOrnamentBottomMargin(value)
       }
