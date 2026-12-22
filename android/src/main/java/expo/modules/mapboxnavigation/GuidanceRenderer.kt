@@ -27,11 +27,16 @@ internal class GuidanceRenderer(private val mapView: MapView) : LocationProvider
   private val density = mapView.resources.displayMetrics.density.toDouble()
   private val immediately: ValueAnimator.() -> Unit = { duration = 0 }
   private val trafficControls = TrafficControlLayer(mapView)
+  private val deviceStrain = DeviceStrain(mapView.context) { isStrained ->
+    setFrameRate(if (isStrained) STRAINED_FRAMES_PER_SECOND else FRAMES_PER_SECOND)
+  }
   private var routeGeometry: String? = null
   private var vehicleStates: Map<String, Map<String, Any>>? = null
   private var cameraMode: CameraMode? = null
   private var needsDraw = true
   private var isRunning = false
+  private var frameInterval = 0L
+  private var lastFrameTime = 0L
 
   var pitch: Double? = null
   var zoom: Double? = null
@@ -59,12 +64,14 @@ internal class GuidanceRenderer(private val mapView: MapView) : LocationProvider
       puckBearingEnabled = true
       enabled = true
     }
-    mapView.setMaximumFps(MAXIMUM_FRAMES_PER_SECOND)
+    deviceStrain.start()
     Choreographer.getInstance().postFrameCallback(this)
   }
 
   fun stop() {
+    if (!isRunning) return
     isRunning = false
+    deviceStrain.stop()
     cameraMode = null
     Choreographer.getInstance().removeFrameCallback(this)
     consumers.clear()
@@ -125,6 +132,8 @@ internal class GuidanceRenderer(private val mapView: MapView) : LocationProvider
     if (!isRunning) return
     Choreographer.getInstance().postFrameCallback(this)
     if (!mapView.isAttachedToWindow || mapView.width == 0) return
+    if (frameTimeNanos - lastFrameTime < frameInterval * EARLIEST_FRAME) return
+    lastFrameTime = frameTimeNanos
     viewport.update(
       width = mapView.width / density,
       height = mapView.height / density,
@@ -151,6 +160,11 @@ internal class GuidanceRenderer(private val mapView: MapView) : LocationProvider
     }
   }
 
+  private fun setFrameRate(framesPerSecond: Int) {
+    frameInterval = NANOS_PER_SECOND / framesPerSecond
+    mapView.setMaximumFps(framesPerSecond)
+  }
+
   private fun cameraOptions(): CameraOptions =
     CameraOptions.Builder()
       .center(Point.fromLngLat(frame.cameraLongitude, frame.cameraLatitude))
@@ -168,6 +182,9 @@ internal class GuidanceRenderer(private val mapView: MapView) : LocationProvider
       .build()
 
   private companion object {
-    const val MAXIMUM_FRAMES_PER_SECOND = 60
+    const val FRAMES_PER_SECOND = 60
+    const val STRAINED_FRAMES_PER_SECOND = 30
+    const val NANOS_PER_SECOND = 1_000_000_000L
+    const val EARLIEST_FRAME = 0.75
   }
 }

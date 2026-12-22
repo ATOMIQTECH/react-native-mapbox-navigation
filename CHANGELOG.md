@@ -60,6 +60,8 @@
 - Android: the map renders at 60 fps at most, like on iOS, instead of 120 on
   high-refresh screens.
 - Android: the route line no longer logs dozens of SDK errors per second while driving.
+- The map drops to 30 fps while the phone is hot or in battery saver, and returns to 60
+  after. In the iOS simulator that halves the CPU used while driving.
 - Android: closing navigation shuts the Mapbox navigator down. Its motion sensors used
   to stay on until the app exited; now they go off within a few seconds.
 

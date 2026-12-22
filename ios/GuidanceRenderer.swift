@@ -20,6 +20,7 @@ final class GuidanceRenderer {
   ]
   private static let smallestTrim = 1e-7
   private static let edgeMargin: CGFloat = 20
+  private static let strainedFramesPerSecond = 30
 
   private let engine = GuidanceEngine()
   private let vehicle: VehicleLayer
@@ -27,6 +28,7 @@ final class GuidanceRenderer {
   private weak var navigationMapView: NavigationMapView?
   private var displayLink: CADisplayLink?
   private var cameraStates: AnyCancellable?
+  private var deviceStrain: AnyCancellable?
   private var cameraMode: CameraMode?
   private var routeShape: [CLLocationCoordinate2D] = []
   private var needsDraw = true
@@ -84,15 +86,22 @@ final class GuidanceRenderer {
     }
 
     let link = CADisplayLink(target: FrameTarget(self), selector: #selector(FrameTarget.tick(_:)))
-    link.preferredFramesPerSecond = mapView.preferredFramesPerSecond
     link.add(to: .main, forMode: .common)
     displayLink = link
+
+    let framesPerSecond = mapView.preferredFramesPerSecond
+    deviceStrain = DeviceStrain.changes.sink { [weak mapView, weak link] isStrained in
+      let rate = isStrained ? Self.strainedFramesPerSecond : framesPerSecond
+      mapView?.preferredFramesPerSecond = rate
+      link?.preferredFramesPerSecond = rate
+    }
   }
 
   func stop() {
     displayLink?.invalidate()
     displayLink = nil
     cameraStates = nil
+    deviceStrain = nil
     cameraMode = nil
     vehicle.remove()
     trafficControls.remove()
