@@ -52,6 +52,9 @@
 
 ### Performance
 
+- iOS: the logo and compass are laid out only when the layout changes. The SDK used to
+  redo it continuously, redrawing the compass image each time, for about a fifth less
+  CPU during guidance in the example app.
 - The map skips frames that would not move anything by at least half a pixel, which
   saves rendering in slow traffic.
 - Android: the map renders at 60 fps at most, like on iOS, instead of 120 on

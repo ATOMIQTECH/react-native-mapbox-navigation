@@ -7,32 +7,42 @@ final class EmbeddedNavigationViewController: NavigationViewController {
   var extraOrnamentBottomMargin: CGFloat = 0 {
     didSet {
       guard extraOrnamentBottomMargin != oldValue else { return }
-      appliedOrnamentMargins = nil
-      view.setNeedsLayout()
+      ornamentPlacement = nil
+      viewIfLoaded?.setNeedsLayout()
     }
   }
-  private var appliedOrnamentMargins: (logo: CGPoint, attribution: CGPoint)?
+
+  private struct OrnamentPlacement: Equatable {
+    let bounds: CGRect
+    let safeArea: UIEdgeInsets
+    let bottomBanner: CGRect
+    let height: UIUserInterfaceSizeClass
+  }
+
+  private var ornamentPlacement: OrnamentPlacement?
 
   override func viewDidLayoutSubviews() {
+    let placement = OrnamentPlacement(
+      bounds: navigationView.bounds,
+      safeArea: navigationView.safeAreaInsets,
+      bottomBanner: navigationView.bottomBannerContainerView.frame,
+      height: navigationView.traitCollection.verticalSizeClass
+    )
+    guard placement != ornamentPlacement else { return }
+    ornamentPlacement = placement
     super.viewDidLayoutSubviews()
+    guard extraOrnamentBottomMargin > 0 else { return }
     Task { @MainActor [weak self] in
-      self?.offsetOrnaments()
+      self?.raiseOrnaments()
     }
   }
 
-  private func offsetOrnaments() {
-    guard extraOrnamentBottomMargin > 0 || appliedOrnamentMargins != nil,
-          let mapView = navigationMapView?.mapView else { return }
+  private func raiseOrnaments() {
+    guard let mapView = navigationMapView?.mapView else { return }
     var options = mapView.ornaments.options
-    if let applied = appliedOrnamentMargins,
-       options.logo.margins == applied.logo,
-       options.attributionButton.margins == applied.attribution {
-      return
-    }
     options.logo.margins.y += extraOrnamentBottomMargin
     options.attributionButton.margins.y += extraOrnamentBottomMargin
     mapView.ornaments.options = options
-    appliedOrnamentMargins = (options.logo.margins, options.attributionButton.margins)
   }
 
   override func dismiss(animated flag: Bool, completion: (() -> Void)? = nil) {
