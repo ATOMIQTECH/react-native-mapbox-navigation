@@ -24,7 +24,7 @@
     "android/src/main/AndroidManifest.xml",
     "cpp/*.cpp",
     "cpp/*.h",
-    "ios/*.podspec",
+    "ExpoMapboxNavigationNative.podspec",
     "ios/*.swift",
     "ios/*.rb",
     "src",

@@ -59,12 +59,6 @@ private extension String {
   }
 }
 
-private extension Comparable {
-  func clamped(to range: ClosedRange<Self>) -> Self {
-    min(max(self, range.lowerBound), range.upperBound)
-  }
-}
-
 class MapboxNavigationView: ExpoView {
   private static weak var activeInstance: MapboxNavigationView?
   static func requestStopActiveInstance() -> Bool {
@@ -123,8 +117,12 @@ class MapboxNavigationView: ExpoView {
       }
     }
   }
-  var cameraPitch: Double?
-  var cameraZoom: Double?
+  var cameraPitch: Double? {
+    didSet { applyCameraOverrides() }
+  }
+  var cameraZoom: Double? {
+    didSet { applyCameraOverrides() }
+  }
   var cameraMode: String = "following" {
     didSet {
       let normalized = cameraMode.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -151,7 +149,13 @@ class MapboxNavigationView: ExpoView {
     didSet { scheduleMapStyleUpdate() }
   }
   var cameraPadding: [String: Any]? {
-    didSet { applyCameraPadding() }
+    didSet {
+      applyCameraOverrides()
+      applyCameraPadding()
+    }
+  }
+  var overlaySheetHeight: Double = 0 {
+    didSet { applyCameraOverrides() }
   }
   var ornamentBottomMargin: Double? {
     didSet { navigationViewController?.extraOrnamentBottomMargin = resolvedOrnamentBottomMargin }
@@ -204,8 +208,12 @@ class MapboxNavigationView: ExpoView {
     }
   }
   var usesNightStyleWhileInTunnel: Bool = true
-  var routeLineTracksTraversal: Bool = false
-  var annotatesIntersectionsAlongRoute: Bool = false
+  var routeLineTracksTraversal: Bool = false {
+    didSet { guidanceRenderer?.trimsTravelledRoute = routeLineTracksTraversal }
+  }
+  var annotatesIntersectionsAlongRoute: Bool = false {
+    didSet { guidanceRenderer?.showsTrafficControls = annotatesIntersectionsAlongRoute }
+  }
   var nativeFloatingButtons: [String: Any]? = nil {
     didSet {
       if let navigationViewController {
@@ -308,7 +316,7 @@ class MapboxNavigationView: ExpoView {
   private var hasCameraPanGesture = false
   private var puckStates = [LocationPuckState: [String: Any]]()
   private var currentPuckState: LocationPuckState = .idle
-  private var puckApplyToken = UUID()
+  private var guidanceRenderer: GuidanceRenderer?
   var eventThrottleMs: Double = 0
   private var lastContinuousEmitAt: CFTimeInterval = 0
   private var lastDynamicUIRefreshAt: CFTimeInterval = 0
@@ -603,7 +611,7 @@ class MapboxNavigationView: ExpoView {
     viewController.showsContinuousAlternatives = showsContinuousAlternatives
     viewController.usesNightStyleWhileInTunnel = usesNightStyleWhileInTunnel
     viewController.routeLineTracksTraversal = routeLineTracksTraversal
-    viewController.annotatesIntersectionsAlongRoute = annotatesIntersectionsAlongRoute
+    viewController.annotatesIntersectionsAlongRoute = false
     applyInterfaceStyle(to: viewController)
     applyRouteLineColors()
     applyCameraConfiguration(to: viewController)
@@ -616,6 +624,7 @@ class MapboxNavigationView: ExpoView {
       viewController.didMove(toParent: parent)
       
       navigationViewController = viewController
+      startGuidanceRenderer(on: viewController, route: navigationRoutes.mainRoute.route)
       observeStyleLoads()
       applyMapStyle(to: viewController)
       MapboxNavigationTheme.refresh(in: viewController)
@@ -674,6 +683,8 @@ class MapboxNavigationView: ExpoView {
     isRouteCalculationInProgress = false
     clearNavigationMarkers()
     renderedNavigationLineIds.removeAll()
+    guidanceRenderer?.stop()
+    guidanceRenderer = nil
     navigationViewController?.willMove(toParent: nil)
     navigationViewController?.view.removeFromSuperview()
     navigationViewController?.removeFromParent()
@@ -1383,25 +1394,12 @@ class MapboxNavigationView: ExpoView {
     MapboxNavigationEventBridge.shared.emit("onError", payload)
   }
 
-  private func dispatchBottomSheetActionPress(_ payload: [String: Any]) {
-    onBottomSheetActionPress(payload)
-    MapboxNavigationEventBridge.shared.emit("onBottomSheetActionPress", payload)
-  }
-  static let matchedLocationMaxDrift: CLLocationDistance = 30
-
-  static func reportedLocation(matched: CLLocation, raw: CLLocation) -> CLLocation {
-    guard CLLocationCoordinate2DIsValid(raw.coordinate), raw.horizontalAccuracy >= 0 else {
-      return matched
-    }
-    let allowed = max(matchedLocationMaxDrift, raw.horizontalAccuracy * 2)
-    return matched.distance(from: raw) > allowed ? raw : matched
-  }
-
   private func observeLocationMatching(of viewController: NavigationViewController) {
     locationMatchingSubscription = viewController.mapboxNavigation.navigation().locationMatching
       .receive(on: DispatchQueue.main)
       .sink { [weak self, weak viewController] matching in
         guard let self, let viewController else { return }
+        self.guidanceRenderer?.addFix(matching.enhancedLocation)
         self.emitLocation(matching, from: viewController)
       }
   }
@@ -1413,7 +1411,7 @@ class MapboxNavigationView: ExpoView {
     lastLocationEmitAt = now
 
     let matched = matching.enhancedLocation
-    let location = Self.reportedLocation(matched: matched, raw: matching.location)
+    let location = LocationReport.location(matched: matched, raw: matching.location)
     var payload: [String: Any] = [
       "latitude": location.coordinate.latitude,
       "longitude": location.coordinate.longitude,
@@ -1427,7 +1425,7 @@ class MapboxNavigationView: ExpoView {
     let legProgress = viewController.mapboxNavigation.navigation().currentRouteProgress?
       .routeProgress.currentLegProgress
     let limit = matching.speedLimit.value ?? legProgress?.currentSpeedLimit
-    if let sign = limit.flatMap(Self.speedLimitSign) {
+    if let sign = limit.flatMap(LocationReport.speedLimitSign) {
       payload["speedLimit"] = sign
     }
     if let roadName = matching.roadName?.text.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -1435,13 +1433,6 @@ class MapboxNavigationView: ExpoView {
       payload["roadName"] = roadName
     }
     dispatchLocationChange(payload)
-  }
-
-  private static func speedLimitSign(_ limit: Measurement<UnitSpeed>) -> [String: Any]? {
-    let unit: UnitSpeed = limit.unit == .milesPerHour ? .milesPerHour : .kilometersPerHour
-    let value = limit.converted(to: unit).value
-    guard value.isFinite, value > 0, value < 300 else { return nil }
-    return ["value": Int(value.rounded()), "unit": unit == .milesPerHour ? "mph" : "km/h"]
   }
 
 
@@ -2101,6 +2092,7 @@ class MapboxNavigationView: ExpoView {
     }
     styleLoadedSubscription = mapboxMap.onStyleLoaded.sink { [weak self] _ in
       self?.restoreCameraAfterStyleSwap()
+      self?.guidanceRenderer?.styleDidLoad()
       self?.applyMapStyleConfig(afterStyleLoad: true)
       self?.renderedNavigationLineIds.removeAll()
       self?.renderNavigationLinesIfPossible()
@@ -2215,28 +2207,12 @@ class MapboxNavigationView: ExpoView {
     guard force || state != currentPuckState else { return }
     currentPuckState = state
 
-    guard navigationViewController?.navigationMapView != nil else { return }
     guard let appearance = puckStates[state] ?? puckStates[.default] else { return }
-
-    let token = UUID()
-    puckApplyToken = token
-
-    LocationPuckFactory.shared.resolve(appearance: appearance) { [weak self] resolution in
-      guard let self, self.puckApplyToken == token else { return }
-      guard let mapView = self.navigationViewController?.navigationMapView else { return }
-
-      switch resolution {
-      case .style(let puckType):
-        mapView.puckType = puckType
-      case .hidden:
-        mapView.puckType = nil
-      case .sdkDefault:
-        mapView.puckType = .puck2D()
-      }
-    }
+    guidanceRenderer?.showVehicle(appearance)
   }
 
   private func applyBannerChange() {
+    applyCameraOverrides()
     if navigationViewController != nil, usesEmptyBanners, showsManeuverView || showsTripProgress {
       restartRouteRequestIfNeeded()
       return
@@ -2580,47 +2556,32 @@ class MapboxNavigationView: ExpoView {
   }
 
 
+  private func startGuidanceRenderer(on viewController: NavigationViewController, route: Route) {
+    guard let navigationMapView = viewController.navigationMapView else { return }
+    guidanceRenderer?.stop()
+    let renderer = GuidanceRenderer(navigationMapView: navigationMapView)
+    renderer.trimsTravelledRoute = routeLineTracksTraversal
+    renderer.showsTrafficControls = annotatesIntersectionsAlongRoute
+    renderer.setRoute(route)
+    guidanceRenderer = renderer
+    applyCameraOverrides()
+  }
+
+  private func applyCameraOverrides() {
+    guidanceRenderer?.showsTopBanner = showsManeuverView || cameraPadding != nil
+    guidanceRenderer?.showsBottomBanner = showsTripProgress || cameraPadding != nil
+    guidanceRenderer?.overlaySheetHeight = overlaySheetHeight
+    guidanceRenderer?.pitch = cameraPitch?.clamped(to: 0...85)
+    guidanceRenderer?.zoom = cameraZoom?.clamped(to: 1...22)
+    guidanceRenderer?.overviewZoom = cameraMode.lowercased() == "overview" ? guidanceRenderer?.zoom : nil
+  }
+
   private func applyCameraConfiguration(to viewController: NavigationViewController) {
-    guard
-      let navigationMapView = viewController.navigationMapView,
-      let viewportDataSource = navigationMapView.navigationCamera
-      .viewportDataSource as? MobileViewportDataSource else {
-      return
-    }
-
-    let normalizedMode = cameraMode.lowercased()
-    var cameraOptions = viewportDataSource.currentNavigationCameraOptions
-
-    if normalizedMode == "overview" {
-      viewportDataSource.options.overviewCameraOptions.pitchUpdatesAllowed = false
-      cameraOptions.overviewCamera.pitch = 0
-
-      if let zoom = cameraZoom {
-        viewportDataSource.options.overviewCameraOptions.zoomUpdatesAllowed = false
-        cameraOptions.overviewCamera.zoom = CGFloat(zoom.clamped(to: 1...22))
-      }
-
-      viewportDataSource.currentNavigationCameraOptions = cameraOptions
-      navigationMapView.navigationCamera.update(cameraState: .overview)
-      setCameraFollowingState(false, reason: "config")
-      return
-    }
-
-    viewportDataSource.options.followingCameraOptions.pitchUpdatesAllowed = true
-    viewportDataSource.options.followingCameraOptions.zoomUpdatesAllowed = true
-    viewportDataSource.options.followingCameraOptions.bearingUpdatesAllowed = true
-
-    if let pitch = cameraPitch {
-      cameraOptions.followingCamera.pitch = CGFloat(pitch.clamped(to: 0...85))
-    }
-
-    if let zoom = cameraZoom {
-      cameraOptions.followingCamera.zoom = CGFloat(zoom.clamped(to: 1...22))
-    }
-
-    viewportDataSource.currentNavigationCameraOptions = cameraOptions
-    navigationMapView.navigationCamera.update(cameraState: .following)
-    setCameraFollowingState(true, reason: "config")
+    guard let navigationCamera = viewController.navigationMapView?.navigationCamera else { return }
+    applyCameraOverrides()
+    let isOverview = cameraMode.lowercased() == "overview"
+    navigationCamera.update(cameraState: isOverview ? .overview : .following)
+    setCameraFollowingState(!isOverview, reason: "config")
   }
 
   private func buildNavigationOptions() -> NavigationOptions {
@@ -2735,6 +2696,7 @@ class MapboxNavigationView: ExpoView {
         if remainingStops < self.routedIntermediateWaypoints.count {
           self.routedIntermediateWaypoints = Array(self.routedIntermediateWaypoints.suffix(remainingStops))
         }
+        self.guidanceRenderer?.setRoute(mainRoute.route)
         self.emitRouteChange(navigationRoute: mainRoute)
       }
     sessionStateSubscription = viewController.mapboxNavigation.tripSession().session
@@ -2815,16 +2777,13 @@ extension MapboxNavigationView: NavigationViewControllerDelegate {
     let shouldEmitContinuous =
       throttleSeconds <= 0 || (nowTime - lastContinuousEmitAt) >= throttleSeconds
 
-    if shouldEmitContinuous {
-      lastContinuousEmitAt = nowTime
-    }
-
     guard shouldEmitContinuous else {
       dispatchBannerInstructionIfChanged(for: progress)
       return
     }
+    lastContinuousEmitAt = nowTime
 
-    dispatchRouteProgressChange([
+    var progressPayload: [String: Any] = [
       "distanceTraveled": progress.distanceTraveled,
       "distanceRemaining": progress.distanceRemaining,
       "durationRemaining": progress.durationRemaining,
@@ -2832,7 +2791,9 @@ extension MapboxNavigationView: NavigationViewControllerDelegate {
       "legIndex": progress.legIndex,
       "legDistanceRemaining": progress.currentLegProgress.distanceRemaining,
       "legDurationRemaining": progress.currentLegProgress.durationRemaining
-    ])
+    ]
+    progressPayload["upcomingTrafficControl"] = guidanceRenderer?.upcomingTrafficControl
+    dispatchRouteProgressChange(progressPayload)
 
     dispatchBannerInstructionIfChanged(for: progress)
 

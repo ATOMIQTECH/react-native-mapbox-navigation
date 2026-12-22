@@ -135,6 +135,7 @@ final class MapboxNavigationSession {
       routingConfig: routingConfig,
       locationSource: simulatesRoute ? .simulation() : .custom(guidanceLocationClient),
       locale: Locale(identifier: language),
+      navigatorPredictionInterval: 1,
       predictiveCacheConfig: Self.predictiveCacheConfig,
       multilegAdvancing: .manually { [flag = Self.legAdvance] _ in flag.value }
     )
