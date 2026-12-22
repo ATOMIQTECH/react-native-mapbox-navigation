@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+The next release is 5.0.0: the changes under *Breaking* alter what an app shows, or how
+it builds, without any change to its code.
+
+### Breaking
+
+- **The `bottomSheet` overlay replaces the native trip bar on iOS.** The bar used to
+  show from behind the sheet. Pass `showsTripProgress` or `showCancelButton` to keep
+  it. On Android the overlay no longer hides the native buttons; pass
+  `showsActionButtons={false}` for that.
+- **Android has overview and recenter buttons.** They sit under the maneuver banner
+  and at the bottom left, like on iOS, use the `floatingButtonBackground` and
+  `floatingButtonIcon` colours, and are on by default. Recenter appears once the
+  driver moves the map, and sits behind an existing sheet unless `overlaySheetHeight`
+  is set. Hide them with
+  `nativeFloatingButtons={{ showOverviewButton: false, showRecenterButton: false }}`;
+  `showCameraModeButton: false` also hides overview. The mute button moved from the
+  bottom right to the same column.
+- **Android builds need the Android NDK and CMake**, because they compile a small C++
+  library. Gradle installs both when the SDK licences are accepted.
+- **Run `pod install` again after upgrading.** The iOS podspec moved to the package
+  root.
+
 ### Added
 
 - **Traffic lights, stop signs, yield signs and railway crossings along the route,
@@ -29,20 +51,6 @@
 - **`cameraPitch` and `cameraZoom` hold while following on both platforms.** On
   Android the SDK camera used to overwrite them.
 - **Buildings no longer hide the route line or the turn arrow on iOS.**
-- **Android has overview and recenter buttons.** They sit under the maneuver banner
-  and at the bottom left, like on iOS, use the `floatingButtonBackground` and
-  `floatingButtonIcon` colours, and are on by default. Recenter appears once the
-  driver moves the map. Hide them with
-  `nativeFloatingButtons={{ showOverviewButton: false, showRecenterButton: false }}`;
-  `showCameraModeButton: false` also hides overview. The mute button moved from the
-  bottom right to the same column.
-- **The `bottomSheet` overlay replaces the native trip bar on iOS.** The bar used to
-  show from behind the sheet. Pass `showsTripProgress` or `showCancelButton` to keep
-  it. On Android the overlay no longer hides the native buttons; pass
-  `showsActionButtons={false}` for that.
-- **Android builds compile a small C++ library**, so they need the Android NDK and
-  CMake, which Gradle installs when the SDK licences are accepted. The iOS podspec
-  moved to the package root. Run `pod install` again after upgrading.
 - **`MAPBOX_DOWNLOADS_TOKEN` is now optional.** Mapbox no longer requires a
   secret token to download the SDK versions this package uses, so the config
   plugin and the Android build only authenticate when one is set, and prebuild no
