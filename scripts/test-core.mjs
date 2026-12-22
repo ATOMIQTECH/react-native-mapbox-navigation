@@ -9,7 +9,15 @@ import { promisify } from 'node:util'
 const run = promisify(execFile)
 const root = path.resolve(import.meta.dirname, '..')
 const compiler = process.env.CXX ?? 'c++'
-const flags = ['-std=c++17', '-O2', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined']
+const flags = [
+  '-std=c++17',
+  '-O2',
+  '-Wall',
+  '-Wextra',
+  '-Werror',
+  '-fsanitize=address,undefined',
+  '-fno-sanitize-recover=all',
+]
 
 const sources = ['cpp', 'cpp/tests'].flatMap((directory) =>
   readdirSync(path.join(root, directory))
