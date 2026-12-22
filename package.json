@@ -21,6 +21,7 @@
   "files": [
     "android/src",
     "android/build.gradle",
+    "android/CMakeLists.txt",
     "android/src/main/AndroidManifest.xml",
     "cpp/*.cpp",
     "cpp/*.h",

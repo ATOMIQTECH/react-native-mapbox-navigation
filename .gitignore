@@ -1,4 +1,5 @@
 android/build
+android/.cxx
 ios/build
 *.tgz
 node_modules
