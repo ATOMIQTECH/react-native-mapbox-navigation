@@ -22,6 +22,8 @@
     "android/src",
     "android/build.gradle",
     "android/src/main/AndroidManifest.xml",
+    "cpp/*.cpp",
+    "cpp/*.h",
     "ios/*.podspec",
     "ios/*.swift",
     "ios/*.rb",
@@ -51,7 +53,7 @@
     "access": "public"
   },
   "scripts": {
-    "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm check:source && pnpm knip && pnpm verify:parity",
+    "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm check:source && pnpm knip && pnpm verify:parity && pnpm test:core",
     "check:source": "node scripts/check-source.mjs",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
@@ -59,6 +61,7 @@
     "lint": "node scripts/lint.mjs",
     "lint:commit": "commitlint --edit",
     "lint:fix": "oxlint --type-aware --fix",
+    "test:core": "node scripts/test-core.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "verify": "node ./scripts/verify-release.mjs",
     "verify:parity": "node ./scripts/verify-parity.mjs"

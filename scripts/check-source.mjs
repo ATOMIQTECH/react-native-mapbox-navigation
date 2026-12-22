@@ -13,7 +13,7 @@ const LINE_ALLOWANCES = {
 
 const ALLOWED_COMMENT = /^(?:WARNING:|frozen_string_literal:)/
 
-const C_LIKE = new Set(['.swift', '.kt', '.kts', '.gradle'])
+const C_LIKE = new Set(['.swift', '.kt', '.kts', '.gradle', '.cpp', '.h'])
 const HASH_LINE = new Set(['.rb', '.podspec', '.sh', '.pl'])
 
 const root = path.resolve(import.meta.dirname, '..')
