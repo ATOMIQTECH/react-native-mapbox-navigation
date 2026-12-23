@@ -59,7 +59,7 @@ export function resolveAssetSource(
   if (typeof source === 'number') {
     const resolved = Image.resolveAssetSource(source)
     const uri = resolved?.uri?.trim()
-    return uri && uri.length > 0 ? uri : undefined
+    return uri !== undefined && uri.length > 0 ? uri : undefined
   }
 
   if (typeof source === 'string') {
