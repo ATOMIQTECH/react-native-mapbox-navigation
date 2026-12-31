@@ -706,6 +706,7 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
   }
 
   private fun applyOrnamentMargins() {
+    controls?.liftAbove(overlaySheetHeight, ornamentBottomMargin)
     val mapView = attachedMapView ?: return
     val bottom = ornamentBottomMargin ?: return
     val px = ((bottom + ORNAMENT_EDGE_MARGIN_DP) * context.resources.displayMetrics.density).toFloat()
@@ -718,7 +719,7 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
   fun setOverlaySheetHeight(height: Double?) {
     overlaySheetHeight = height?.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
     guidanceRenderer?.overlaySheetHeight = overlaySheetHeight
-    controls?.setSheetHeight(overlaySheetHeight)
+    controls?.liftAbove(overlaySheetHeight, ornamentBottomMargin)
   }
 
   fun setCameraPadding(padding: Map<String, Any>?) {
@@ -1326,7 +1327,6 @@ class MapboxNavigationView(context: Context, appContext: AppContext) : ExpoView(
       onOverview = { moveCameraToOverviewInternal("button") },
       onRecenter = { resumeCameraFollowingInternal("button") }
     ).also { this.controls = it }
-    controls.setSheetHeight(overlaySheetHeight)
     controls.setFollowing(isCameraFollowing)
 
     guidanceRenderer = GuidanceRenderer(mapView, lifecycle.lifecycle).also { renderer ->

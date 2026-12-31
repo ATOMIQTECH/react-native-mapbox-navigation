@@ -45,7 +45,6 @@ internal class NavigationControls(
     parent.addView(column, anchored(Gravity.TOP or Gravity.END, bottom = 0))
     parent.addView(recenter, anchored(Gravity.BOTTOM or Gravity.START, bottom = ABOVE_LOGO))
     recenter.isInvisible = true
-    setSheetHeight(0.0)
   }
 
   fun setVisible(showsOverview: Boolean, showsSound: Boolean, showsRecenter: Boolean) {
@@ -67,8 +66,8 @@ internal class NavigationControls(
     placeColumn()
   }
 
-  fun setSheetHeight(height: Double) {
-    recenter.translationY = -(height * density).toFloat()
+  fun liftAbove(sheetHeight: Double, ornamentMargin: Double?) {
+    recenter.translationY = -(maxOf(sheetHeight, ornamentMargin ?: 0.0) * density).toFloat()
   }
 
   fun setColors(background: Int?, icon: Int?) {

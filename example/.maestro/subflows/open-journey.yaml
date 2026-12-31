@@ -6,7 +6,7 @@ name: Open the stops, reroute and keep-alive scenario and wait for its first rou
     element:
       id: scenario-JourneyScenario
     direction: DOWN
-    visibilityPercentage: 50
+    visibilityPercentage: 100
 - tapOn:
     id: scenario-JourneyScenario
 - extendedWaitUntil:
