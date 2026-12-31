@@ -9,13 +9,23 @@ tags:
     element:
       id: scenario-MarkersScenario
     direction: DOWN
-    visibilityPercentage: 50
+    visibilityPercentage: 100
 - tapOn:
     id: scenario-MarkersScenario
 - extendedWaitUntil:
     visible:
       id: markers-legend
     timeout: 30000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible:
+            text: Recenter
+            above:
+              id: markers-legend
+          timeout: 20000
 - waitForAnimationToEnd:
     timeout: 45000
 - takeScreenshot: .maestro-artifacts/markers

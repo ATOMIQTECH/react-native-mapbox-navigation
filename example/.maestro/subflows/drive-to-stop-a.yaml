@@ -5,7 +5,7 @@ name: Drive from the start to Stop A and wait there, like a driver at a pickup
     points:
       - '37.7739,-122.46173'
       - '37.77359,-122.46415'
-    speed: 10
+    speed: 0.5
 - runFlow:
     file: hold-at.yaml
     env:

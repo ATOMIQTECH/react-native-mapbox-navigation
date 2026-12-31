@@ -15,7 +15,7 @@ tags:
     points:
       - '37.77359,-122.46415'
       - '37.77336,-122.46687'
-    speed: 10
+    speed: 0.5
 - runFlow:
     file: subflows/hold-at.yaml
     env:
@@ -30,7 +30,7 @@ tags:
     points:
       - '37.77336,-122.46687'
       - '37.77326,-122.46912'
-    speed: 10
+    speed: 0.5
 - runFlow:
     file: subflows/hold-at.yaml
     env:

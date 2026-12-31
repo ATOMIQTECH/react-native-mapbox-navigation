@@ -12,6 +12,8 @@ import { useNavigationLocation } from '../hooks/useNavigationLocation'
 const START: Waypoint = { latitude: 37.7739, longitude: -122.46173, name: 'Start' }
 const DESTINATION: Waypoint = { latitude: 37.77326, longitude: -122.46912, name: 'Finish' }
 
+const HOST_PANEL_HEIGHT = 120
+
 const outOfContract = (options: Record<string, string>) => options
 
 const MARKERS: NavigationMarker[] = [
@@ -57,9 +59,10 @@ export default function MarkersScenarioScreen() {
         cameraMode='overview'
         showsTripProgress={false}
         showsManeuverView={false}
+        ornamentBottomMargin={HOST_PANEL_HEIGHT}
       />
-      <View pointerEvents='none' style={styles.legend}>
-        <Text style={styles.legendText} testID='markers-legend'>
+      <View style={styles.legend} testID='markers-legend'>
+        <Text style={styles.legendText}>
           A defaults · B untrimmed large green dot · C small red pin · D unknown values = A
         </Text>
       </View>
@@ -76,12 +79,12 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#020617' },
   legend: {
     position: 'absolute',
-    top: 10,
-    left: 12,
-    right: 12,
-    borderRadius: 12,
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: HOST_PANEL_HEIGHT,
     backgroundColor: 'rgba(2,6,23,0.86)',
-    padding: 10,
+    padding: 16,
   },
   legendText: { color: '#cbd5e1', fontSize: 12, lineHeight: 17 },
 })

@@ -41,7 +41,7 @@ tags:
     points:
       - '37.7739,-122.46173'
       - '37.77375,-122.46300'
-    speed: 8
+    speed: 0.5
 - extendedWaitUntil:
     visible:
       id: journey-leg
