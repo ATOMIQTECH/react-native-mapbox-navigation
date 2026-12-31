@@ -14,8 +14,8 @@ it builds, without any change to its code.
 - **Android has overview and recenter buttons.** They sit under the maneuver banner
   and at the bottom left, like on iOS, use the `floatingButtonBackground` and
   `floatingButtonIcon` colours, and are on by default. Recenter appears once the
-  driver moves the map, and sits behind an existing sheet unless `overlaySheetHeight`
-  is set. Hide them with
+  driver moves the map. It stays above the `bottomSheet` overlay; for a sheet of your
+  own, set `ornamentBottomMargin` to its height. Hide them with
   `nativeFloatingButtons={{ showOverviewButton: false, showRecenterButton: false }}`;
   `showCameraModeButton: false` also hides overview. The mute button moved from the
   bottom right to the same column.

@@ -1038,7 +1038,8 @@ export interface MapboxNavigationViewProps {
   keepAliveWhenDetached?: boolean
   /**
    * Points to lift the Mapbox logo and attribution button off the bottom edge,
-   * for a host panel that overlaps the bottom of the map.
+   * for a host panel that overlaps the bottom of the map. On Android it also lifts
+   * the recenter button.
    */
   ornamentBottomMargin?: number
   /** Switch to the night style inside tunnels. iOS only. */
