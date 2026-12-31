@@ -47,6 +47,20 @@ Recommended:
 - use `expo-location`
 - only set `enabled={true}` after permission is granted
 
+## The iOS App Crashes at Launch When Built With Xcode 27
+
+The log says `UIScene life cycle is required for apps built with this SDK`. This comes
+from the app template, not from this package: Apple requires the scene life cycle from
+the iOS 27 SDK on, and the Expo SDK 57 template does not adopt it.
+
+Either:
+
+- upgrade to Expo SDK 58, whose template does, or
+- stay on SDK 57 and copy
+  [`withSceneLifecycle.js`](../example/plugins/withSceneLifecycle.js) from the example
+  app into your config plugins, then run `npx expo prebuild --clean`. It needs an
+  `expo` 57 release that includes `ExpoAppSceneDelegate`, such as 57.0.34
+
 ## iOS Does Not Start Routing
 
 Current behavior: iOS requires `startOrigin`.

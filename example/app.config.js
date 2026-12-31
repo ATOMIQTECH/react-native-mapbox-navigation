@@ -43,6 +43,7 @@ module.exports = {
           },
         },
       ],
+      './plugins/withSceneLifecycle',
       '../app.plugin.ts',
       '@rnmapbox/maps',
     ],
